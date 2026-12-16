@@ -1,0 +1,17 @@
+[project]
+name = "fovvideovdp-worker"
+version = "0.1.0"
+description = "Python compute worker wrapping pyfvvdp for FOVVideoVDP UI"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "python-multipart>=0.0.12",
+    "pillow>=10.4.0",
+    "numpy>=1.26.0,<2.0",
+    "pyfvvdp>=1.2.0",
+    "matplotlib>=3.9.0",
+]
+
+[project.optional-dependencies]
+modal = ["modal>=0.73.0"]
