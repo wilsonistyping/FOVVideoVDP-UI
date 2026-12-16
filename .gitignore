@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Next.js
+web/.next/
+web/out/
+web/.env*.local
+
+# Python
+worker/.venv/
+worker/*.egg-info/
+worker/dist/
+worker/build/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+*.log
