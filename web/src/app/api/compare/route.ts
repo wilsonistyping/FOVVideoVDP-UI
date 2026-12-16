@@ -1,0 +1,106 @@
+import { NextResponse } from "next/server";
+import { VALID_DISPLAY_IDS } from "@/lib/presets";
+
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/bmp",
+  "image/tiff",
+]);
+
+function validateFile(entry: FormDataEntryValue | null, label: string): File {
+  if (!(entry instanceof File) || entry.size === 0) {
+    throw new Error(`${label} image is required.`);
+  }
+  if (entry.size > MAX_UPLOAD_BYTES) {
+    throw new Error(`${label} exceeds the 20 MB upload limit.`);
+  }
+  if (entry.type && !ALLOWED_MIME_TYPES.has(entry.type)) {
+    throw new Error(`${label} must be PNG, JPEG, WebP, BMP, or TIFF.`);
+  }
+  return entry;
+}
+
+export async function POST(request: Request) {
+  let incoming: FormData;
+  try {
+    incoming = await request.formData();
+  } catch {
+    return NextResponse.json(
+      { error: "Request must be multipart/form-data." },
+      { status: 400 },
+    );
+  }
+
+  let reference: File;
+  let test: File;
+  try {
+    reference = validateFile(incoming.get("reference"), "Reference");
+    test = validateFile(incoming.get("test"), "Test");
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Invalid image upload." },
+      { status: 400 },
+    );
+  }
+
+  const displayName = String(incoming.get("display_name") ?? "standard_4k");
+  const heatmap = String(incoming.get("heatmap") ?? "threshold");
+
+  if (!VALID_DISPLAY_IDS.has(displayName)) {
+    return NextResponse.json(
+      { error: `Unsupported display preset '${displayName}'.` },
+      { status: 400 },
+    );
+  }
+  if (heatmap !== "threshold" && heatmap !== "supra-threshold") {
+    return NextResponse.json(
+      { error: `Unsupported heatmap mode '${heatmap}'.` },
+      { status: 400 },
+    );
+  }
+
+  const workerUrl = (
+    process.env.WORKER_URL ?? "http://127.0.0.1:8000"
+  ).replace(/\/+$/, "");
+
+  const outbound = new FormData();
+  outbound.append("reference", reference, reference.name);
+  outbound.append("test", test, test.name);
+  outbound.append("display_name", displayName);
+  outbound.append("heatmap", heatmap);
+
+  const headers: HeadersInit = {};
+  if (process.env.WORKER_AUTH_TOKEN) {
+    headers["X-Worker-Token"] = process.env.WORKER_AUTH_TOKEN;
+  }
+
+  let workerResponse: Response;
+  try {
+    workerResponse = await fetch(`${workerUrl}/compare`, {
+      method: "POST",
+      body: outbound,
+      headers,
+      cache: "no-store",
+    });
+  } catch {
+    return NextResponse.json(
+      {
+        error: `Worker unreachable at ${workerUrl}. Start the Python worker and retry.`,
+      },
+      { status: 502 },
+    );
+  }
+
+  const payload = await workerResponse.json().catch(() => null);
+  if (!workerResponse.ok) {
+    const detail =
+      (payload && typeof payload.detail === "string" && payload.detail) ||
+      `Worker returned HTTP ${workerResponse.status}.`;
+    return NextResponse.json({ error: detail }, { status: workerResponse.status });
+  }
+
+  return NextResponse.json(payload);
+}
