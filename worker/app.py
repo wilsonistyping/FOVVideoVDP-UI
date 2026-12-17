@@ -6,8 +6,11 @@ directly inside Modal (`modal_app.py`) for serverless GPU execution.
 
 from __future__ import annotations
 
+import asyncio
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -23,6 +26,10 @@ ALLOWED_CONTENT_TYPES = {
     "image/bmp",
     "image/tiff",
 }
+
+# Scoring runs off the event loop so /health still answers while it is busy.
+# One thread, because two large comparisons at once would exceed the memory limit.
+_scorer = ThreadPoolExecutor(max_workers=1)
 
 app = FastAPI(title="FOVVideoVDP Worker", version="0.1.0")
 
@@ -83,11 +90,15 @@ async def compare_endpoint(
     test_bytes = await _read_bounded_image(test, "Test")
 
     try:
-        return compare_images(
-            reference_bytes=ref_bytes,
-            test_bytes=test_bytes,
-            display_name=display_name,
-            heatmap=heatmap,
+        return await asyncio.get_running_loop().run_in_executor(
+            _scorer,
+            partial(
+                compare_images,
+                reference_bytes=ref_bytes,
+                test_bytes=test_bytes,
+                display_name=display_name,
+                heatmap=heatmap,
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

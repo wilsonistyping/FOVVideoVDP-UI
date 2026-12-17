@@ -12,7 +12,9 @@ COPY app.py engine.py ./
 
 # Reuse freed tensor memory and back it with huge pages. By default glibc returns
 # large buffers to the OS on every op, and page faults dominate scoring on Railway.
-ENV MALLOC_MMAP_MAX_=0 \
+# A single arena applies this to the scoring thread too.
+ENV MALLOC_ARENA_MAX=1 \
+    MALLOC_MMAP_MAX_=0 \
     MALLOC_TRIM_THRESHOLD_=17179869184 \
     GLIBC_TUNABLES=glibc.malloc.hugetlb=1
 
