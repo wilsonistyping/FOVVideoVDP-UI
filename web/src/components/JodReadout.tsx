@@ -13,7 +13,7 @@ export function JodReadout({ result }: JodReadoutProps) {
   const clampedPct = Math.max(0, Math.min(100, (result.jod / 10) * 100));
 
   return (
-    <div className="rounded-md bg-zinc-900 border border-zinc-800 p-3 flex flex-col gap-3">
+    <div className="rounded-md bg-zinc-900 border border-zinc-800 p-2.5 flex flex-col gap-2">
       <div className="flex items-baseline justify-between">
         <span
           className="text-xs text-zinc-400"

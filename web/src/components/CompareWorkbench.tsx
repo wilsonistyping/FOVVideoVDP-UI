@@ -393,7 +393,10 @@ export function CompareWorkbench() {
       setResult(completed);
       setViewMode("heatmap");
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
         return;
       }
       setError(err instanceof Error ? err.message : "Comparison failed.");
@@ -439,8 +442,8 @@ export function CompareWorkbench() {
 
       {/* Main two-column workbench */}
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3">
-        <aside className="w-full lg:w-[316px] shrink-0 flex flex-col gap-3">
-          <div className="rounded-md bg-zinc-950 border border-zinc-800/90 p-3 flex flex-col gap-3">
+        <aside className="w-full lg:w-[316px] shrink-0 flex flex-col gap-2.5">
+          <div className="rounded-md bg-zinc-950 border border-zinc-800/90 p-2.5 flex flex-col gap-2.5">
             <MediaDropzone
               label="Reference"
               asset={reference}
@@ -549,7 +552,7 @@ export function CompareWorkbench() {
               )}
             </div>
 
-            <div className="border-t border-zinc-800/80 pt-3 flex flex-col gap-3">
+            <div className="border-t border-zinc-800/80 pt-2.5 flex flex-col gap-2.5">
               <DisplayPresetPicker
                 value={displayName}
                 onChange={(id) => {

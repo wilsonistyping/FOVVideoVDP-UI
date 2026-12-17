@@ -36,9 +36,9 @@ export function DegradeControls({
   const isActive = hasActiveDegradation(config);
 
   return (
-    <div className="rounded-md bg-zinc-900/60 border border-zinc-800/80 p-2.5 flex flex-col gap-2.5">
-      <div>
-        <div className="flex items-center justify-between text-xs mb-1.5">
+    <div className="rounded-md bg-zinc-900/60 border border-zinc-800/80 p-2.5 flex flex-col gap-1.5">
+      <div className="pb-0.5">
+        <div className="flex items-center justify-between text-xs mb-1">
           <span className="text-zinc-400">Compression</span>
           <button
             type="button"
