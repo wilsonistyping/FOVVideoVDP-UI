@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
+import { takeComparison } from "@/lib/rateLimit";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
@@ -48,6 +49,19 @@ function validateFile(entry: FormDataEntryValue | null, label: string): File {
 }
 
 export async function POST(request: Request) {
+  // Railway's edge sets X-Real-IP on every public request; local dev has none.
+  const visitorIp = request.headers.get("x-real-ip");
+  const rejection = visitorIp ? takeComparison(visitorIp) : null;
+  if (rejection) {
+    return NextResponse.json(
+      { error: rejection.message },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rejection.retryAfterSeconds) },
+      },
+    );
+  }
+
   let incoming: FormData;
   try {
     incoming = await request.formData();
