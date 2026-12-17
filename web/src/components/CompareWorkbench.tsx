@@ -112,10 +112,10 @@ export function CompareWorkbench() {
         refRes.blob(),
         testRes.blob(),
       ]);
-      const refFile = new File([refBlob], "optical-reference.png", {
+      const refFile = new File([refBlob], "bridge-reference.png", {
         type: "image/png",
       });
-      const testFile = new File([testBlob], "optical-compressed.png", {
+      const testFile = new File([testBlob], "bridge-jpeg-q25.png", {
         type: "image/png",
       });
       const [refAsset, testAsset] = await Promise.all([

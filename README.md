@@ -30,7 +30,7 @@ Open `http://localhost:3000`. The Next.js API route forwards comparison requests
 
 ### Sample images
 
-`web/public/samples/reference.png` and `test.png` are synthetically generated optical test patterns (no third-party media). Regenerate them with `python worker/scripts/generate_samples.py`.
+`web/public/samples/reference.png` is derived from [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0 Public Domain), downscaled to 1280×850; `test.png` is a JPEG-compressed (`quality=25`, 4:2:0) variant. Regenerate both with `python worker/scripts/generate_samples.py`.
 
 ## Attribution & License
 
