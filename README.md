@@ -28,6 +28,10 @@ npm run dev
 
 Open `http://localhost:3000`. The Next.js API route forwards comparison requests to `WORKER_URL` (defaults to `http://127.0.0.1:8000`).
 
+### Sample images
+
+`web/public/samples/reference.png` and `test.png` are synthetically generated optical test patterns (no third-party media). Regenerate them with `python worker/scripts/generate_samples.py`.
+
 ## Attribution & License
 
 The UI and wrapper code in this repository are licensed under the MIT License (see [LICENSE](./LICENSE)).
