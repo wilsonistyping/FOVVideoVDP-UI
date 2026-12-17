@@ -38,10 +38,11 @@ Both halves run as services in one Railway project, built from this repo.
 | Builder | Railpack | `worker/Dockerfile` (CPU PyTorch) |
 | Public domain | Yes | No, private network only |
 | Sleeps when idle | No | Yes |
+| Healthcheck path | `/` | None, Railway's probes would keep it awake |
 | Limits per replica | Plan default | 2 vCPU, 6 GB |
 | Variables | `WORKER_URL=http://worker.railway.internal:8000` | `PORT=8000`, `OMP_NUM_THREADS=2` |
 
-A 4096×4096 comparison peaks near 4.7 GB of memory, and the worker runs one comparison at a time.
+A 4096×4096 comparison peaks near 4.7 GB of memory, and the worker runs one comparison at a time. The web app allows 30 comparisons per hour per visitor and 300 per day in total. Counts are in memory, so run one `web` replica.
 
 ## Sample images
 
