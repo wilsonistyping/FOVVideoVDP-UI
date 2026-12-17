@@ -12,26 +12,22 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const WORKER_WAKE_TIMEOUT_MS = 60_000;
-const HEALTH_ATTEMPT_TIMEOUT_MS = 5_000;
-const HEALTH_RETRY_DELAY_MS = 500;
+const WORKER_RETRY_DELAY_MS = 500;
 
-// The hosted worker sleeps when idle, and requests fail until it has booted.
-async function waitForWorker(workerUrl: string): Promise<void> {
+// The hosted worker sleeps when idle and refuses connections until it has booted.
+// A busy worker accepts the connection and queues, so only failed requests retry.
+async function fetchWhenAwake(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
   const deadline = Date.now() + WORKER_WAKE_TIMEOUT_MS;
   for (;;) {
-    let failure: unknown;
     try {
-      const response = await fetch(`${workerUrl}/health`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(HEALTH_ATTEMPT_TIMEOUT_MS),
-      });
-      if (response.ok) return;
-      failure = new Error(`Health check returned HTTP ${response.status}.`);
+      return await fetch(url, init);
     } catch (err) {
-      failure = err;
+      if (Date.now() >= deadline) throw err;
     }
-    if (Date.now() >= deadline) throw failure;
-    await new Promise((resolve) => setTimeout(resolve, HEALTH_RETRY_DELAY_MS));
+    await new Promise((resolve) => setTimeout(resolve, WORKER_RETRY_DELAY_MS));
   }
 }
 
@@ -117,8 +113,7 @@ export async function POST(request: Request) {
 
   let workerResponse: Response;
   try {
-    await waitForWorker(workerUrl);
-    workerResponse = await fetch(`${workerUrl}/compare`, {
+    workerResponse = await fetchWhenAwake(`${workerUrl}/compare`, {
       method: "POST",
       body: outbound,
       headers,
