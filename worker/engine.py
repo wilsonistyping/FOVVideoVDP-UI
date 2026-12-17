@@ -91,7 +91,7 @@ def _heatmap_tensor_to_data_url(heatmap_tensor: torch.Tensor) -> str:
     rgb = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
 
     buf = io.BytesIO()
-    Image.fromarray(rgb, mode="RGB").save(buf, format="PNG", optimize=True)
+    Image.fromarray(rgb, mode="RGB").save(buf, format="PNG")
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/png;base64,{b64}"
 
