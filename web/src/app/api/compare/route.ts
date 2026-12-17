@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
+import { takeComparison } from "@/lib/rateLimit";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
@@ -9,6 +10,26 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/bmp",
   "image/tiff",
 ]);
+
+const WORKER_WAKE_TIMEOUT_MS = 60_000;
+const WORKER_RETRY_DELAY_MS = 500;
+
+// The hosted worker sleeps when idle and refuses connections until it has booted.
+// A busy worker accepts the connection and queues, so only failed requests retry.
+async function fetchWhenAwake(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  const deadline = Date.now() + WORKER_WAKE_TIMEOUT_MS;
+  for (;;) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+    }
+    await new Promise((resolve) => setTimeout(resolve, WORKER_RETRY_DELAY_MS));
+  }
+}
 
 function validateFile(entry: FormDataEntryValue | null, label: string): File {
   if (!(entry instanceof File) || entry.size === 0) {
@@ -24,6 +45,19 @@ function validateFile(entry: FormDataEntryValue | null, label: string): File {
 }
 
 export async function POST(request: Request) {
+  // Railway's edge sets X-Real-IP on every public request; local dev has none.
+  const visitorIp = request.headers.get("x-real-ip");
+  const rejection = visitorIp ? takeComparison(visitorIp) : null;
+  if (rejection) {
+    return NextResponse.json(
+      { error: rejection.message },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rejection.retryAfterSeconds) },
+      },
+    );
+  }
+
   let incoming: FormData;
   try {
     incoming = await request.formData();
@@ -79,17 +113,16 @@ export async function POST(request: Request) {
 
   let workerResponse: Response;
   try {
-    workerResponse = await fetch(`${workerUrl}/compare`, {
+    workerResponse = await fetchWhenAwake(`${workerUrl}/compare`, {
       method: "POST",
       body: outbound,
       headers,
       cache: "no-store",
     });
-  } catch {
+  } catch (err) {
+    console.error(`Worker unreachable at ${workerUrl}`, err);
     return NextResponse.json(
-      {
-        error: `Worker unreachable at ${workerUrl}. Start the Python worker and retry.`,
-      },
+      { error: "Comparison service unavailable. Try again in a minute." },
       { status: 502 },
     );
   }
