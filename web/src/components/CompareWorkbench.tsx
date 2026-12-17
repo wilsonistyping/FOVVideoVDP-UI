@@ -1,10 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowLeftRight, Loader2, Play, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  HelpCircle,
+  Loader2,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import { ComparisonViewer, type ViewMode } from "./ComparisonViewer";
 import { DegradeControls } from "./DegradeControls";
 import { DisplayPresetPicker } from "./DisplayPresetPicker";
+import { GuideDrawer, type GuideSection } from "./GuideDrawer";
 import { JodReadout } from "./JodReadout";
 import { MediaDropzone } from "./MediaDropzone";
 import {
@@ -83,6 +91,13 @@ export function CompareWorkbench() {
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [isLoadingSample, setIsLoadingSample] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideSection, setGuideSection] = useState<GuideSection>("workflow");
+
+  function openGuide(section: GuideSection = "workflow") {
+    setGuideSection(section);
+    setGuideOpen(true);
+  }
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const compareAbortRef = useRef<AbortController | null>(null);
@@ -437,6 +452,15 @@ export function CompareWorkbench() {
             <ArrowLeftRight className="w-3.5 h-3.5 text-zinc-400" />
             Swap
           </button>
+
+          <button
+            type="button"
+            onClick={() => openGuide("workflow")}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
+            Guide
+          </button>
         </div>
       </header>
 
@@ -559,11 +583,22 @@ export function CompareWorkbench() {
                   setDisplayName(id);
                   setResult(null);
                 }}
+                onHelp={() => openGuide("display")}
                 disabled={isRunning}
               />
 
               <div>
-                <div className="text-xs text-zinc-400 mb-1.5">Heatmap</div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs text-zinc-400">Heatmap</span>
+                  <button
+                    type="button"
+                    aria-label="About Threshold and Supra-threshold heatmaps"
+                    onClick={() => openGuide("heatmap")}
+                    className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <div
                   role="radiogroup"
                   aria-label="Heatmap mode"
@@ -598,11 +633,6 @@ export function CompareWorkbench() {
                     );
                   })}
                 </div>
-                <p className="mt-1.5 text-[11px] leading-snug text-zinc-500">
-                  {heatmapMode === "threshold"
-                    ? "Chance a viewer spots any difference (best for subtle flaws)."
-                    : "Strength of already-visible distortion (best for heavy artifacts)."}
-                </p>
               </div>
             </div>
 
@@ -649,7 +679,12 @@ export function CompareWorkbench() {
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col gap-3">
-          {result && <JodReadout result={result} />}
+          {result && (
+            <JodReadout
+              result={result}
+              onOpenGuide={() => openGuide("jod")}
+            />
+          )}
 
           <ComparisonViewer
             reference={reference}
@@ -665,6 +700,12 @@ export function CompareWorkbench() {
           />
         </div>
       </main>
+
+      <GuideDrawer
+        open={guideOpen}
+        initialSection={guideSection}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

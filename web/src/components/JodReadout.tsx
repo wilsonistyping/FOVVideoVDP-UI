@@ -1,5 +1,6 @@
 "use client";
 
+import { HelpCircle } from "lucide-react";
 import {
   interpretJod,
   JOD_PAPER_DEFINITION,
@@ -10,6 +11,7 @@ import type { CompareResult } from "@/lib/types";
 
 interface JodReadoutProps {
   result: CompareResult;
+  onOpenGuide?: () => void;
 }
 
 const SCALE_TICKS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -23,7 +25,7 @@ const TONE_BADGE_CLASSES: Record<JodTierTone, string> = {
   severe: "bg-red-500/15 text-red-200 border-red-500/40",
 };
 
-export function JodReadout({ result }: JodReadoutProps) {
+export function JodReadout({ result, onOpenGuide }: JodReadoutProps) {
   const clampedPct = Math.max(0, Math.min(100, (result.jod / 10) * 100));
   const interp = interpretJod(result.jod, result.refPreferencePct);
 
@@ -41,6 +43,16 @@ export function JodReadout({ result }: JodReadoutProps) {
                 <span className="text-xs font-medium text-zinc-200">
                   Just-Objectionable-Difference (JOD)
                 </span>
+                {onOpenGuide && (
+                  <button
+                    type="button"
+                    aria-label="About Just-Objectionable-Difference"
+                    onClick={onOpenGuide}
+                    className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <span
                   className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium rounded border ${TONE_BADGE_CLASSES[interp.tierTone]}`}
                 >
