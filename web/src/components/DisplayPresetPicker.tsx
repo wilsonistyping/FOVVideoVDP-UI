@@ -56,14 +56,14 @@ export function DisplayPresetPicker({
 
   return (
     <div ref={containerRef} className="relative">
-      <div className="text-xs text-zinc-400 mb-1.5">Display</div>
+      <div className="text-xs text-zinc-400 mb-1">Display</div>
       <button
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 focus-visible:outline-none focus-visible:border-amber-400/70 transition-colors text-left disabled:opacity-50"
+        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 hover:border-zinc-700 focus-visible:outline-none focus-visible:border-amber-400/70 transition-colors text-left disabled:opacity-50"
       >
         <div className="flex items-center gap-2 min-w-0">
           <CategoryIcon category={selected.category} />

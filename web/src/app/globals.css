@@ -56,3 +56,36 @@
   border: 1.5px solid #fbbf24;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
+
+@keyframes progress-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@keyframes scan-sweep {
+  0% {
+    transform: translateY(-100%);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+.animate-progress-indeterminate {
+  animation: progress-indeterminate 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-scan-sweep {
+  animation: scan-sweep 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-progress-indeterminate,
+  .animate-scan-sweep {
+    animation: none;
+  }
+}
