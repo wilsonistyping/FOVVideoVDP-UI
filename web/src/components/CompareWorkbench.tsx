@@ -76,7 +76,7 @@ export function CompareWorkbench() {
   const [testDragging, setTestDragging] = useState(false);
   const [displayName, setDisplayName] = useState("standard_4k");
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("threshold");
-  const [viewMode, setViewMode] = useState<ViewMode>("wipe");
+  const [viewMode, setViewMode] = useState<ViewMode>("side-by-side");
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -114,7 +114,7 @@ export function CompareWorkbench() {
         }
         objectUrlsRef.current.add(refAsset.objectUrl);
         setReference(refAsset);
-        setViewMode("wipe");
+        setViewMode("side-by-side");
       })
       .catch((err) => {
         if (cancelled) return;
@@ -223,7 +223,7 @@ export function CompareWorkbench() {
     try {
       const asset = await loadAssetFromFile(file);
       replaceSlot(reference, asset, setReference);
-      if (test || testSource === "degrade") setViewMode("wipe");
+      if (test || testSource === "degrade") setViewMode("side-by-side");
       else setViewMode("reference");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
@@ -242,7 +242,7 @@ export function CompareWorkbench() {
       const asset = await loadAssetFromFile(file);
       setTestSource("upload");
       replaceSlot(test, asset, setTest);
-      if (reference) setViewMode("wipe");
+      if (reference) setViewMode("side-by-side");
       else setViewMode("test");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
@@ -256,7 +256,7 @@ export function CompareWorkbench() {
     if (next === "upload") {
       replaceSlot(test, null, setTest);
     } else if (reference) {
-      setViewMode("wipe");
+      setViewMode("side-by-side");
     }
   }
 
@@ -280,7 +280,7 @@ export function CompareWorkbench() {
       setTestSource("degrade");
       setDegradation(DEFAULT_DEGRADATION);
       replaceSlot(reference, refAsset, setReference);
-      setViewMode("wipe");
+      setViewMode("side-by-side");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load sample image.",
@@ -340,7 +340,7 @@ export function CompareWorkbench() {
           );
         }
         setResult(payload as CompareResult);
-        setViewMode("heatmap");
+        setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
         return;
       }
 
@@ -391,7 +391,7 @@ export function CompareWorkbench() {
       }
 
       setResult(completed);
-      setViewMode("heatmap");
+      setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -598,6 +598,11 @@ export function CompareWorkbench() {
                     );
                   })}
                 </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-zinc-500">
+                  {heatmapMode === "threshold"
+                    ? "Chance a viewer spots any difference (best for subtle flaws)."
+                    : "Strength of already-visible distortion (best for heavy artifacts)."}
+                </p>
               </div>
             </div>
 
@@ -641,22 +646,24 @@ export function CompareWorkbench() {
               </div>
             )}
           </div>
-
-          {result && <JodReadout result={result} />}
         </aside>
 
-        <ComparisonViewer
-          reference={reference}
-          test={test}
-          result={result}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          onLoadSample={handleLoadSample}
-          isLoadingSample={isLoadingSample}
-          isRunning={isRunning}
-          compareStage={compareStage}
-          elapsedMs={elapsedMs}
-        />
+        <div className="flex-1 min-w-0 flex flex-col gap-3">
+          {result && <JodReadout result={result} />}
+
+          <ComparisonViewer
+            reference={reference}
+            test={test}
+            result={result}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            onLoadSample={handleLoadSample}
+            isLoadingSample={isLoadingSample}
+            isRunning={isRunning}
+            compareStage={compareStage}
+            elapsedMs={elapsedMs}
+          />
+        </div>
       </main>
     </div>
   );
