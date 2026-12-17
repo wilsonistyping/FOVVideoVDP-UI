@@ -1,13 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Glasses, Monitor, Smartphone } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Glasses,
+  HelpCircle,
+  Monitor,
+  Smartphone,
+} from "lucide-react";
 import { DISPLAY_PRESETS } from "@/lib/presets";
 import type { DisplayCategory, DisplayPreset } from "@/lib/types";
 
 interface DisplayPresetPickerProps {
   value: string;
   onChange: (presetId: string) => void;
+  onHelp?: () => void;
   disabled?: boolean;
 }
 
@@ -22,6 +30,7 @@ function CategoryIcon({ category }: { category: DisplayCategory }) {
 export function DisplayPresetPicker({
   value,
   onChange,
+  onHelp,
   disabled = false,
 }: DisplayPresetPickerProps) {
   const [open, setOpen] = useState(false);
@@ -56,7 +65,19 @@ export function DisplayPresetPicker({
 
   return (
     <div ref={containerRef} className="relative">
-      <div className="text-xs text-zinc-400 mb-1">Display</div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-xs text-zinc-400">Display</span>
+        {onHelp && (
+          <button
+            type="button"
+            aria-label="About display presets"
+            onClick={onHelp}
+            className="text-zinc-500 hover:text-zinc-200 transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
       <button
         type="button"
         disabled={disabled}

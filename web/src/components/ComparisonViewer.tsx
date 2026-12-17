@@ -3,9 +3,19 @@
 import { useRef, useState } from "react";
 import { GripVertical, Layers, Loader2 } from "lucide-react";
 import { IntervalSlider } from "./IntervalSlider";
-import type { CompareResult, CompareStage, MediaAsset } from "@/lib/types";
+import type {
+  CompareResult,
+  CompareStage,
+  HeatmapMode,
+  MediaAsset,
+} from "@/lib/types";
 
-export type ViewMode = "heatmap" | "wipe" | "reference" | "test";
+export type ViewMode =
+  | "side-by-side"
+  | "heatmap"
+  | "wipe"
+  | "reference"
+  | "test";
 
 interface ComparisonViewerProps {
   reference: MediaAsset | null;
@@ -41,6 +51,51 @@ function ScanOverlay() {
   );
 }
 
+function SyncCrosshair({ xPct, yPct }: { xPct: number; yPct: number }) {
+  return (
+    <div aria-hidden="true" className="absolute inset-0 pointer-events-none z-20">
+      <div
+        className="absolute top-0 bottom-0 w-px bg-amber-300/65"
+        style={{ left: `${xPct}%` }}
+      />
+      <div
+        className="absolute left-0 right-0 h-px bg-amber-300/65"
+        style={{ top: `${yPct}%` }}
+      />
+      <div
+        className="absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-300 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+        style={{ left: `${xPct}%`, top: `${yPct}%` }}
+      />
+    </div>
+  );
+}
+
+function HeatmapLegend({ mode }: { mode: HeatmapMode }) {
+  const isThreshold = mode === "threshold";
+  const gradient = isThreshold
+    ? "linear-gradient(90deg, #3333ff 0%, #33ffff 25%, #33ff33 50%, #ffff33 75%, #ff3333 100%)"
+    : "linear-gradient(90deg, #33ffff 0%, #ffffff 50%, #ffff33 100%)";
+
+  return (
+    <div className="px-3 py-1.5 bg-zinc-900/75 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+      <span className="text-zinc-300 font-medium">
+        {isThreshold
+          ? "Threshold heatmap (detection probability)"
+          : "Supra-threshold heatmap (distortion strength)"}
+      </span>
+      <div className="flex items-center gap-2 font-mono tabular-nums text-[10px]">
+        <span>{isThreshold ? "Not visible" : "Low"}</span>
+        <span
+          aria-hidden="true"
+          className="inline-block w-28 sm:w-36 h-2 rounded-sm border border-zinc-700/80"
+          style={{ background: gradient }}
+        />
+        <span>{isThreshold ? "Clearly visible" : "Strong"}</span>
+      </div>
+    </div>
+  );
+}
+
 export function ComparisonViewer({
   reference,
   test,
@@ -55,6 +110,9 @@ export function ComparisonViewer({
 }: ComparisonViewerProps) {
   const [heatmapOpacity, setHeatmapOpacity] = useState(85);
   const [splitPct, setSplitPct] = useState(50);
+  const [hoverPos, setHoverPos] = useState<{ xPct: number; yPct: number } | null>(
+    null,
+  );
   const frameRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
 
@@ -69,7 +127,22 @@ export function ComparisonViewer({
     setSplitPct(snapped);
   }
 
+  function handlePanePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const xPct = Math.max(
+      0,
+      Math.min(100, ((event.clientX - rect.left) / rect.width) * 100),
+    );
+    const yPct = Math.max(
+      0,
+      Math.min(100, ((event.clientY - rect.top) / rect.height) * 100),
+    );
+    setHoverPos({ xPct, yPct });
+  }
+
   const tabs: { id: ViewMode; label: string; disabled: boolean }[] = [
+    { id: "side-by-side", label: "Side-by-side", disabled: !hasBoth },
     { id: "heatmap", label: "Heatmap", disabled: !result },
     { id: "wipe", label: "Wipe", disabled: !hasBoth },
     { id: "reference", label: "Reference", disabled: !reference },
@@ -78,7 +151,13 @@ export function ComparisonViewer({
 
   const activeMode: ViewMode =
     tabs.find((t) => t.id === viewMode && !t.disabled)?.id ??
-    (result ? "heatmap" : hasBoth ? "wipe" : reference ? "reference" : "test");
+    (hasBoth ? "side-by-side" : reference ? "reference" : "test");
+
+  const showOpacitySlider =
+    Boolean(result) &&
+    (activeMode === "heatmap" || activeMode === "side-by-side");
+
+  const showHeatmapLegend = showOpacitySlider && heatmapOpacity > 0 && result;
 
   return (
     <section className="flex-1 min-w-0 flex flex-col rounded-md bg-zinc-950 border border-zinc-800/90 overflow-hidden">
@@ -111,10 +190,10 @@ export function ComparisonViewer({
           })}
         </div>
 
-        {activeMode === "heatmap" && result && (
+        {showOpacitySlider && (
           <IntervalSlider
             id="heatmap-opacity"
-            label="Opacity"
+            label="Heatmap opacity"
             value={heatmapOpacity}
             min={0}
             max={100}
@@ -148,7 +227,7 @@ export function ComparisonViewer({
       </div>
 
       {/* Stage canvas */}
-      <div className="flex-1 min-h-[380px] flex items-center justify-center p-4 bg-[#0d0e10] relative overflow-hidden">
+      <div className="flex-1 min-h-[340px] flex items-center justify-center p-3 sm:p-4 bg-[#0d0e10] relative overflow-hidden">
         {!hasAny ? (
           isLoadingSample ? (
             <div className="flex items-center gap-2 text-xs text-zinc-400">
@@ -169,13 +248,71 @@ export function ComparisonViewer({
               </button>
             </div>
           )
+        ) : activeMode === "side-by-side" && reference && test ? (
+          <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-3 items-center justify-items-center">
+            {/* Left pane: Reference (A) */}
+            <div
+              onPointerMove={handlePanePointerMove}
+              onPointerLeave={() => setHoverPos(null)}
+              className="relative max-w-full max-h-[calc(100vh-290px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl cursor-crosshair select-none"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={reference.objectUrl}
+                alt="Reference image (A)"
+                className="block max-w-full max-h-[calc(100vh-290px)] object-contain"
+                draggable={false}
+              />
+              {hoverPos && (
+                <SyncCrosshair xPct={hoverPos.xPct} yPct={hoverPos.yPct} />
+              )}
+              {isRunning && <ScanOverlay />}
+              <span className="absolute bottom-2 left-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/85 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
+                Reference (A)
+              </span>
+            </div>
+
+            {/* Right pane: Test (B) with optional Heatmap overlay */}
+            <div
+              onPointerMove={handlePanePointerMove}
+              onPointerLeave={() => setHoverPos(null)}
+              className="relative max-w-full max-h-[calc(100vh-290px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl cursor-crosshair select-none"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={test.objectUrl}
+                alt="Test image (B)"
+                className="block max-w-full max-h-[calc(100vh-290px)] object-contain"
+                draggable={false}
+              />
+              {result && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={result.heatmapDataUrl}
+                  alt="FovVideoVDP visible difference heatmap"
+                  style={{ opacity: heatmapOpacity / 100 }}
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+                  draggable={false}
+                />
+              )}
+              {hoverPos && (
+                <SyncCrosshair xPct={hoverPos.xPct} yPct={hoverPos.yPct} />
+              )}
+              {isRunning && <ScanOverlay />}
+              <span className="absolute bottom-2 left-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/85 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
+                {result && heatmapOpacity > 0
+                  ? `Test (B) + Heatmap (${heatmapOpacity}%)`
+                  : "Test (B)"}
+              </span>
+            </div>
+          </div>
         ) : activeMode === "heatmap" && result && test ? (
-          <div className="relative max-w-full max-h-[calc(100vh-210px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl">
+          <div className="relative max-w-full max-h-[calc(100vh-290px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={test.objectUrl}
               alt="Test image"
-              className="block max-w-full max-h-[calc(100vh-210px)] object-contain select-none"
+              className="block max-w-full max-h-[calc(100vh-290px)] object-contain select-none"
               draggable={false}
             />
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -203,14 +340,14 @@ export function ComparisonViewer({
             onPointerUp={() => {
               draggingRef.current = false;
             }}
-            className="relative max-w-full max-h-[calc(100vh-210px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl cursor-ew-resize select-none touch-none"
+            className="relative max-w-full max-h-[calc(100vh-290px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl cursor-ew-resize select-none touch-none"
           >
             {/* Base layer: Test image (visible on right side of split) */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={test.objectUrl}
               alt="Test image"
-              className="block max-w-full max-h-[calc(100vh-210px)] object-contain"
+              className="block max-w-full max-h-[calc(100vh-290px)] object-contain"
               draggable={false}
             />
 
@@ -242,14 +379,14 @@ export function ComparisonViewer({
             </div>
 
             <span className="absolute bottom-2 left-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
-              Reference
+              Reference (A)
             </span>
             <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
-              Test
+              Test (B)
             </span>
           </div>
         ) : (
-          <div className="relative max-w-full max-h-[calc(100vh-210px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl">
+          <div className="relative max-w-full max-h-[calc(100vh-290px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={
@@ -258,7 +395,7 @@ export function ComparisonViewer({
                   : test?.objectUrl
               }
               alt={activeMode === "reference" ? "Reference image" : "Test image"}
-              className="block max-w-full max-h-[calc(100vh-210px)] object-contain select-none"
+              className="block max-w-full max-h-[calc(100vh-290px)] object-contain select-none"
               draggable={false}
             />
             {isRunning && <ScanOverlay />}
@@ -282,6 +419,8 @@ export function ComparisonViewer({
           </div>
         )}
       </div>
+
+      {showHeatmapLegend && <HeatmapLegend mode={result.heatmapMode} />}
     </section>
   );
 }

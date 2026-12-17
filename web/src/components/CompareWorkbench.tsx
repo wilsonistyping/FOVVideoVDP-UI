@@ -1,10 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowLeftRight, Loader2, Play, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeftRight,
+  HelpCircle,
+  Loader2,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import { ComparisonViewer, type ViewMode } from "./ComparisonViewer";
 import { DegradeControls } from "./DegradeControls";
 import { DisplayPresetPicker } from "./DisplayPresetPicker";
+import { GuideDrawer, type GuideSection } from "./GuideDrawer";
 import { JodReadout } from "./JodReadout";
 import { MediaDropzone } from "./MediaDropzone";
 import {
@@ -76,13 +84,20 @@ export function CompareWorkbench() {
   const [testDragging, setTestDragging] = useState(false);
   const [displayName, setDisplayName] = useState("standard_4k");
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("threshold");
-  const [viewMode, setViewMode] = useState<ViewMode>("wipe");
+  const [viewMode, setViewMode] = useState<ViewMode>("side-by-side");
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [isLoadingSample, setIsLoadingSample] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideSection, setGuideSection] = useState<GuideSection>("workflow");
+
+  function openGuide(section: GuideSection = "workflow") {
+    setGuideSection(section);
+    setGuideOpen(true);
+  }
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const compareAbortRef = useRef<AbortController | null>(null);
@@ -114,7 +129,7 @@ export function CompareWorkbench() {
         }
         objectUrlsRef.current.add(refAsset.objectUrl);
         setReference(refAsset);
-        setViewMode("wipe");
+        setViewMode("side-by-side");
       })
       .catch((err) => {
         if (cancelled) return;
@@ -223,7 +238,7 @@ export function CompareWorkbench() {
     try {
       const asset = await loadAssetFromFile(file);
       replaceSlot(reference, asset, setReference);
-      if (test || testSource === "degrade") setViewMode("wipe");
+      if (test || testSource === "degrade") setViewMode("side-by-side");
       else setViewMode("reference");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
@@ -242,7 +257,7 @@ export function CompareWorkbench() {
       const asset = await loadAssetFromFile(file);
       setTestSource("upload");
       replaceSlot(test, asset, setTest);
-      if (reference) setViewMode("wipe");
+      if (reference) setViewMode("side-by-side");
       else setViewMode("test");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
@@ -256,7 +271,7 @@ export function CompareWorkbench() {
     if (next === "upload") {
       replaceSlot(test, null, setTest);
     } else if (reference) {
-      setViewMode("wipe");
+      setViewMode("side-by-side");
     }
   }
 
@@ -280,7 +295,7 @@ export function CompareWorkbench() {
       setTestSource("degrade");
       setDegradation(DEFAULT_DEGRADATION);
       replaceSlot(reference, refAsset, setReference);
-      setViewMode("wipe");
+      setViewMode("side-by-side");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load sample image.",
@@ -340,7 +355,7 @@ export function CompareWorkbench() {
           );
         }
         setResult(payload as CompareResult);
-        setViewMode("heatmap");
+        setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
         return;
       }
 
@@ -391,7 +406,7 @@ export function CompareWorkbench() {
       }
 
       setResult(completed);
-      setViewMode("heatmap");
+      setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -436,6 +451,15 @@ export function CompareWorkbench() {
           >
             <ArrowLeftRight className="w-3.5 h-3.5 text-zinc-400" />
             Swap
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openGuide("workflow")}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
+            Guide
           </button>
         </div>
       </header>
@@ -559,11 +583,22 @@ export function CompareWorkbench() {
                   setDisplayName(id);
                   setResult(null);
                 }}
+                onHelp={() => openGuide("display")}
                 disabled={isRunning}
               />
 
               <div>
-                <div className="text-xs text-zinc-400 mb-1.5">Heatmap</div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs text-zinc-400">Heatmap</span>
+                  <button
+                    type="button"
+                    aria-label="About Threshold and Supra-threshold heatmaps"
+                    onClick={() => openGuide("heatmap")}
+                    className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <div
                   role="radiogroup"
                   aria-label="Heatmap mode"
@@ -641,23 +676,36 @@ export function CompareWorkbench() {
               </div>
             )}
           </div>
-
-          {result && <JodReadout result={result} />}
         </aside>
 
-        <ComparisonViewer
-          reference={reference}
-          test={test}
-          result={result}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          onLoadSample={handleLoadSample}
-          isLoadingSample={isLoadingSample}
-          isRunning={isRunning}
-          compareStage={compareStage}
-          elapsedMs={elapsedMs}
-        />
+        <div className="flex-1 min-w-0 flex flex-col gap-3">
+          {result && (
+            <JodReadout
+              result={result}
+              onOpenGuide={() => openGuide("jod")}
+            />
+          )}
+
+          <ComparisonViewer
+            reference={reference}
+            test={test}
+            result={result}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            onLoadSample={handleLoadSample}
+            isLoadingSample={isLoadingSample}
+            isRunning={isRunning}
+            compareStage={compareStage}
+            elapsedMs={elapsedMs}
+          />
+        </div>
       </main>
+
+      <GuideDrawer
+        open={guideOpen}
+        initialSection={guideSection}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }
