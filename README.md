@@ -28,6 +28,10 @@ npm run dev
 
 Open `http://localhost:3000`. The Next.js API route forwards comparison requests to `WORKER_URL` (defaults to `http://127.0.0.1:8000`).
 
+### Sample images
+
+`web/public/samples/reference.png` is derived from [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0 Public Domain), downscaled to 1280×850; `test.png` is a JPEG-compressed (`quality=25`, 4:2:0) variant. Regenerate both with `python worker/scripts/generate_samples.py`.
+
 ## Attribution & License
 
 The UI and wrapper code in this repository are licensed under the MIT License (see [LICENSE](./LICENSE)).

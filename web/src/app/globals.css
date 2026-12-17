@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+/* Designed range input matching calibrated interval tick marks */
+.calibrated-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+.calibrated-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: transparent;
+}
+
+.calibrated-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #f4f4f5;
+  border: 1.5px solid #fbbf24;
+  margin-top: -6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform 100ms ease, background-color 100ms ease;
+}
+
+.calibrated-slider:hover::-webkit-slider-thumb {
+  background: #ffffff;
+  transform: scale(1.06);
+}
+
+.calibrated-slider:focus-visible {
+  outline: none;
+}
+
+.calibrated-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.3);
+}
+
+.calibrated-slider::-moz-range-track {
+  height: 2px;
+  background: transparent;
+}
+
+.calibrated-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #f4f4f5;
+  border: 1.5px solid #fbbf24;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
