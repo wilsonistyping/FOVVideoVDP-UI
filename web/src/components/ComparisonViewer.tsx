@@ -150,19 +150,25 @@ export function ComparisonViewer({
       {/* Stage canvas */}
       <div className="flex-1 min-h-[380px] flex items-center justify-center p-4 bg-[#0d0e10] relative overflow-hidden">
         {!hasAny ? (
-          <div className="flex flex-col items-center gap-3 text-center">
-            <div className="w-10 h-10 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-500">
-              <Layers className="w-5 h-5" />
+          isLoadingSample ? (
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+              <span>Loading sample…</span>
             </div>
-            <button
-              type="button"
-              disabled={isLoadingSample}
-              onClick={onLoadSample}
-              className="px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 transition-colors disabled:opacity-50"
-            >
-              {isLoadingSample ? "Loading sample…" : "Load sample"}
-            </button>
-          </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 text-center">
+              <div className="w-10 h-10 rounded-md bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-500">
+                <Layers className="w-5 h-5" />
+              </div>
+              <button
+                type="button"
+                onClick={onLoadSample}
+                className="px-3 py-1.5 text-xs font-medium rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700 transition-colors"
+              >
+                Load sample
+              </button>
+            </div>
+          )
         ) : activeMode === "heatmap" && result && test ? (
           <div className="relative max-w-full max-h-[calc(100vh-210px)] inline-flex items-center justify-center border border-zinc-800 bg-zinc-950 shadow-2xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}

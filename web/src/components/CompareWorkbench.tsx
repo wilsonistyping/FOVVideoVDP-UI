@@ -34,6 +34,34 @@ function loadAssetFromFile(file: File): Promise<MediaAsset> {
   });
 }
 
+async function fetchSamplePair(): Promise<{
+  reference: MediaAsset;
+  test: MediaAsset;
+}> {
+  const [refRes, testRes] = await Promise.all([
+    fetch("/samples/reference.png"),
+    fetch("/samples/test.png"),
+  ]);
+  if (!refRes.ok || !testRes.ok) {
+    throw new Error("Sample images unavailable.");
+  }
+  const [refBlob, testBlob] = await Promise.all([
+    refRes.blob(),
+    testRes.blob(),
+  ]);
+  const refFile = new File([refBlob], "bridge-reference.png", {
+    type: "image/png",
+  });
+  const testFile = new File([testBlob], "bridge-jpeg-q25.png", {
+    type: "image/png",
+  });
+  const [reference, test] = await Promise.all([
+    loadAssetFromFile(refFile),
+    loadAssetFromFile(testFile),
+  ]);
+  return { reference, test };
+}
+
 export function CompareWorkbench() {
   const [reference, setReference] = useState<MediaAsset | null>(null);
   const [test, setTest] = useState<MediaAsset | null>(null);
@@ -45,7 +73,7 @@ export function CompareWorkbench() {
   const [isRunning, setIsRunning] = useState(false);
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [isLoadingSample, setIsLoadingSample] = useState(false);
+  const [isLoadingSample, setIsLoadingSample] = useState(true);
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const compareAbortRef = useRef<AbortController | null>(null);
@@ -55,6 +83,36 @@ export function CompareWorkbench() {
     return () => {
       compareAbortRef.current?.abort();
       urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSamplePair()
+      .then(({ reference: refAsset, test: testAsset }) => {
+        if (cancelled) {
+          URL.revokeObjectURL(refAsset.objectUrl);
+          URL.revokeObjectURL(testAsset.objectUrl);
+          return;
+        }
+        objectUrlsRef.current.add(refAsset.objectUrl);
+        objectUrlsRef.current.add(testAsset.objectUrl);
+        setReference(refAsset);
+        setTest(testAsset);
+        setViewMode("wipe");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          err instanceof Error ? err.message : "Could not load sample images.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingSample(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -120,27 +178,7 @@ export function CompareWorkbench() {
     setIsLoadingSample(true);
     setError(null);
     try {
-      const [refRes, testRes] = await Promise.all([
-        fetch("/samples/reference.png"),
-        fetch("/samples/test.png"),
-      ]);
-      if (!refRes.ok || !testRes.ok) {
-        throw new Error("Sample images unavailable.");
-      }
-      const [refBlob, testBlob] = await Promise.all([
-        refRes.blob(),
-        testRes.blob(),
-      ]);
-      const refFile = new File([refBlob], "bridge-reference.png", {
-        type: "image/png",
-      });
-      const testFile = new File([testBlob], "bridge-jpeg-q25.png", {
-        type: "image/png",
-      });
-      const [refAsset, testAsset] = await Promise.all([
-        loadAssetFromFile(refFile),
-        loadAssetFromFile(testFile),
-      ]);
+      const { reference: refAsset, test: testAsset } = await fetchSamplePair();
       replaceSlot(reference, refAsset, setReference);
       replaceSlot(test, testAsset, setTest);
       setViewMode("wipe");
