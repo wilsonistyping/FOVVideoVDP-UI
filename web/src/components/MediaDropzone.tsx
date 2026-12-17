@@ -10,6 +10,7 @@ interface MediaDropzoneProps {
   onSelectFile: (file: File) => void;
   onClear: () => void;
   disabled?: boolean;
+  hideHeader?: boolean;
 }
 
 export function MediaDropzone({
@@ -18,6 +19,7 @@ export function MediaDropzone({
   onSelectFile,
   onClear,
   disabled = false,
+  hideHeader = false,
 }: MediaDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -29,14 +31,16 @@ export function MediaDropzone({
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-zinc-300 font-medium">{label}</span>
-        {asset && (
-          <span className="font-mono tabular-nums text-[11px] text-zinc-400">
-            {asset.width}×{asset.height}
-          </span>
-        )}
-      </div>
+      {!hideHeader && (
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-zinc-300 font-medium">{label}</span>
+          {asset && (
+            <span className="font-mono tabular-nums text-[11px] text-zinc-400">
+              {asset.width}×{asset.height}
+            </span>
+          )}
+        </div>
+      )}
 
       <input
         ref={inputRef}
@@ -85,6 +89,7 @@ export function MediaDropzone({
               </div>
               <div className="text-[11px] font-mono tabular-nums text-zinc-500">
                 {(asset.file.size / 1024).toFixed(0)} KB
+                {hideHeader ? ` · ${asset.width}×${asset.height}` : ""}
               </div>
             </div>
           </button>

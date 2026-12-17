@@ -9,8 +9,10 @@ interface IntervalSliderProps {
   step: number;
   labeledValues: number[];
   formatValue?: (value: number) => string;
+  formatTick?: (value: number) => string;
   onChange: (value: number) => void;
   disabled?: boolean;
+  className?: string;
 }
 
 export function IntervalSlider({
@@ -22,8 +24,10 @@ export function IntervalSlider({
   step,
   labeledValues,
   formatValue = (v) => `${v}%`,
+  formatTick,
   onChange,
   disabled = false,
+  className = "min-w-[200px] flex-1 max-w-[300px]",
 }: IntervalSliderProps) {
   const ticks: number[] = [];
   for (let v = min; v <= max; v += step) {
@@ -32,9 +36,10 @@ export function IntervalSlider({
 
   const labelSet = new Set(labeledValues);
   const pct = ((value - min) / (max - min)) * 100;
+  const renderTick = formatTick ?? formatValue;
 
   return (
-    <div className="flex flex-col gap-1 min-w-[200px] flex-1 max-w-[300px]">
+    <div className={`flex flex-col gap-0.5 ${className}`}>
       <div className="flex items-center justify-between text-xs">
         <label htmlFor={id} className="text-zinc-400">
           {label}
@@ -44,7 +49,7 @@ export function IntervalSlider({
         </span>
       </div>
 
-      <div className="relative pt-1 pb-4">
+      <div className="relative pt-0.5">
         <div className="relative h-4 flex items-center">
           <div className="w-full h-[2px] bg-zinc-700 rounded-full overflow-hidden">
             <div
@@ -92,7 +97,7 @@ export function IntervalSlider({
                 />
                 {isMajor && (
                   <span className="mt-0.5 text-[10px] leading-none font-mono tabular-nums text-zinc-500">
-                    {formatValue(tick)}
+                    {renderTick(tick)}
                   </span>
                 )}
               </div>
