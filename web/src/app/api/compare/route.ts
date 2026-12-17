@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
 import { takeComparison } from "@/lib/rateLimit";
+import type { CompareStreamEvent } from "@/lib/types";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
@@ -13,21 +14,65 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const WORKER_WAKE_TIMEOUT_MS = 60_000;
 const WORKER_RETRY_DELAY_MS = 500;
+const SCORING_CONFIRM_DELAY_MS = 1_200;
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 // The hosted worker sleeps when idle and refuses connections until it has booted.
 // A busy worker accepts the connection and queues, so only failed requests retry.
 async function fetchWhenAwake(
   url: string,
-  init: RequestInit,
+  buildInit: () => RequestInit,
+  signal?: AbortSignal,
+  onStage?: (stage: "waking" | "scoring") => void,
 ): Promise<Response> {
   const deadline = Date.now() + WORKER_WAKE_TIMEOUT_MS;
+  let wokeBefore = false;
+
   for (;;) {
-    try {
-      return await fetch(url, init);
-    } catch (err) {
-      if (Date.now() >= deadline) throw err;
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException("Aborted", "AbortError");
     }
-    await new Promise((resolve) => setTimeout(resolve, WORKER_RETRY_DELAY_MS));
+
+    // After a wake retry, a fetch that stays open past a brief window has connected
+    // to the now-awake worker and is waiting on scoring (or queued behind another job).
+    let scoringTimer: ReturnType<typeof setTimeout> | undefined;
+    if (wokeBefore && onStage) {
+      scoringTimer = setTimeout(() => {
+        onStage("scoring");
+      }, SCORING_CONFIRM_DELAY_MS);
+    }
+
+    try {
+      return await fetch(url, { ...buildInit(), signal });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (Date.now() >= deadline) throw err;
+      if (!wokeBefore) {
+        wokeBefore = true;
+        onStage?.("waking");
+      }
+    } finally {
+      if (scoringTimer !== undefined) clearTimeout(scoringTimer);
+    }
+
+    await sleepAbortable(WORKER_RETRY_DELAY_MS, signal);
   }
 }
 
@@ -100,40 +145,124 @@ export async function POST(request: Request) {
     process.env.WORKER_URL ?? "http://127.0.0.1:8000"
   ).replace(/\/+$/, "");
 
-  const outbound = new FormData();
-  outbound.append("reference", reference, reference.name);
-  outbound.append("test", test, test.name);
-  outbound.append("display_name", displayName);
-  outbound.append("heatmap", heatmap);
-
   const headers: HeadersInit = {};
   if (process.env.WORKER_AUTH_TOKEN) {
     headers["X-Worker-Token"] = process.env.WORKER_AUTH_TOKEN;
   }
 
-  let workerResponse: Response;
-  try {
-    workerResponse = await fetchWhenAwake(`${workerUrl}/compare`, {
+  function buildWorkerInit(): RequestInit {
+    const outbound = new FormData();
+    outbound.append("reference", reference, reference.name);
+    outbound.append("test", test, test.name);
+    outbound.append("display_name", displayName);
+    outbound.append("heatmap", heatmap);
+    return {
       method: "POST",
       body: outbound,
       headers,
       cache: "no-store",
-    });
-  } catch (err) {
-    console.error(`Worker unreachable at ${workerUrl}`, err);
-    return NextResponse.json(
-      { error: "Comparison service unavailable. Try again in a minute." },
-      { status: 502 },
-    );
+    };
   }
 
-  const payload = await workerResponse.json().catch(() => null);
-  if (!workerResponse.ok) {
-    const detail =
-      (payload && typeof payload.detail === "string" && payload.detail) ||
-      `Worker returned HTTP ${workerResponse.status}.`;
-    return NextResponse.json({ error: detail }, { status: workerResponse.status });
+  const wantsStream =
+    request.headers.get("accept")?.includes("application/x-ndjson") ?? false;
+
+  if (!wantsStream) {
+    let workerResponse: Response;
+    try {
+      workerResponse = await fetchWhenAwake(
+        `${workerUrl}/compare`,
+        buildWorkerInit,
+        request.signal,
+      );
+    } catch (err) {
+      if (request.signal.aborted) {
+        return new Response(null, { status: 499 });
+      }
+      console.error(`Worker unreachable at ${workerUrl}`, err);
+      return NextResponse.json(
+        { error: "Comparison service unavailable. Try again in a minute." },
+        { status: 502 },
+      );
+    }
+
+    const payload = await workerResponse.json().catch(() => null);
+    if (!workerResponse.ok) {
+      const detail =
+        (payload && typeof payload.detail === "string" && payload.detail) ||
+        `Worker returned HTTP ${workerResponse.status}.`;
+      return NextResponse.json({ error: detail }, { status: workerResponse.status });
+    }
+
+    return NextResponse.json(payload);
   }
 
-  return NextResponse.json(payload);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let lastStage: "waking" | "scoring" | null = null;
+
+      function emit(event: CompareStreamEvent) {
+        if (request.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          // Stream closed by client disconnect
+        }
+      }
+
+      function emitStage(stage: "waking" | "scoring") {
+        if (stage === lastStage) return;
+        lastStage = stage;
+        emit({ type: "status", stage });
+      }
+
+      emitStage("scoring");
+
+      let workerResponse: Response;
+      try {
+        workerResponse = await fetchWhenAwake(
+          `${workerUrl}/compare`,
+          buildWorkerInit,
+          request.signal,
+          emitStage,
+        );
+      } catch (err) {
+        if (!request.signal.aborted) {
+          console.error(`Worker unreachable at ${workerUrl}`, err);
+          emit({
+            type: "error",
+            error: "Comparison service unavailable. Try again in a minute.",
+            status: 502,
+          });
+        }
+        try {
+          controller.close();
+        } catch {}
+        return;
+      }
+
+      const payload = await workerResponse.json().catch(() => null);
+      if (!workerResponse.ok) {
+        const detail =
+          (payload && typeof payload.detail === "string" && payload.detail) ||
+          `Worker returned HTTP ${workerResponse.status}.`;
+        emit({ type: "error", error: detail, status: workerResponse.status });
+      } else {
+        emit({ type: "result", data: payload });
+      }
+
+      try {
+        controller.close();
+      } catch {}
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { GripVertical, Layers } from "lucide-react";
+import { GripVertical, Layers, Loader2 } from "lucide-react";
 import { IntervalSlider } from "./IntervalSlider";
-import type { CompareResult, MediaAsset } from "@/lib/types";
+import type { CompareResult, CompareStage, MediaAsset } from "@/lib/types";
 
 export type ViewMode = "heatmap" | "wipe" | "reference" | "test";
 
@@ -15,9 +15,31 @@ interface ComparisonViewerProps {
   onViewModeChange: (mode: ViewMode) => void;
   onLoadSample: () => void;
   isLoadingSample: boolean;
+  isRunning: boolean;
+  compareStage: CompareStage | null;
+  elapsedMs: number;
 }
 
 const SLIDER_LABELS = [0, 25, 50, 75, 100];
+
+const STAGE_LABELS: Record<CompareStage, string> = {
+  uploading: "Uploading",
+  waking: "Waking worker",
+  scoring: "Scoring",
+};
+
+function ScanOverlay() {
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 overflow-hidden pointer-events-none z-10 bg-zinc-950/20"
+    >
+      <div className="animate-scan-sweep absolute inset-0">
+        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-amber-400/20 to-transparent border-b border-amber-400/80" />
+      </div>
+    </div>
+  );
+}
 
 export function ComparisonViewer({
   reference,
@@ -27,6 +49,9 @@ export function ComparisonViewer({
   onViewModeChange,
   onLoadSample,
   isLoadingSample,
+  isRunning,
+  compareStage,
+  elapsedMs,
 }: ComparisonViewerProps) {
   const [heatmapOpacity, setHeatmapOpacity] = useState(85);
   const [splitPct, setSplitPct] = useState(50);
@@ -58,7 +83,7 @@ export function ComparisonViewer({
   return (
     <section className="flex-1 min-w-0 flex flex-col rounded-md bg-zinc-950 border border-zinc-800/90 overflow-hidden">
       {/* Inspection toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2 bg-zinc-900/75 border-b border-zinc-800">
+      <div className="relative flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2 bg-zinc-900/75 border-b border-zinc-800">
         <div
           role="tablist"
           aria-label="View mode"
@@ -111,6 +136,15 @@ export function ComparisonViewer({
             onChange={setSplitPct}
           />
         )}
+
+        {isRunning && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-[2px] bg-zinc-800 overflow-hidden"
+          >
+            <div className="animate-progress-indeterminate h-full w-1/3 bg-amber-400" />
+          </div>
+        )}
       </div>
 
       {/* Stage canvas */}
@@ -146,6 +180,7 @@ export function ComparisonViewer({
               className="absolute inset-0 w-full h-full object-contain select-none pointer-events-none"
               draggable={false}
             />
+            {isRunning && <ScanOverlay />}
           </div>
         ) : activeMode === "wipe" && reference && test ? (
           <div
@@ -187,10 +222,12 @@ export function ComparisonViewer({
               />
             </div>
 
+            {isRunning && <ScanOverlay />}
+
             {/* Split divider */}
             <div
               aria-hidden="true"
-              className="absolute top-0 bottom-0 w-px bg-amber-400 pointer-events-none"
+              className="absolute top-0 bottom-0 w-px bg-amber-400 pointer-events-none z-10"
               style={{ left: `${splitPct}%` }}
             >
               <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-8 rounded bg-zinc-950/90 border border-amber-400/80 flex items-center justify-center text-amber-400 shadow">
@@ -198,10 +235,10 @@ export function ComparisonViewer({
               </div>
             </div>
 
-            <span className="absolute bottom-2 left-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none">
+            <span className="absolute bottom-2 left-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
               Reference
             </span>
-            <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none">
+            <span className="absolute bottom-2 right-2 px-1.5 py-0.5 text-[11px] font-mono rounded bg-zinc-950/80 border border-zinc-800 text-zinc-200 pointer-events-none z-10">
               Test
             </span>
           </div>
@@ -218,6 +255,24 @@ export function ComparisonViewer({
               className="block max-w-full max-h-[calc(100vh-210px)] object-contain select-none"
               draggable={false}
             />
+            {isRunning && <ScanOverlay />}
+          </div>
+        )}
+
+        {isRunning && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-zinc-950/95 border border-zinc-700/90 shadow-xl text-xs text-zinc-100 backdrop-blur-sm"
+          >
+            <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+            <span className="font-medium">
+              {STAGE_LABELS[compareStage ?? "scoring"]}
+            </span>
+            <span className="text-zinc-600">·</span>
+            <span className="font-mono tabular-nums text-zinc-300">
+              {(elapsedMs / 1000).toFixed(1)} s
+            </span>
           </div>
         )}
       </div>

@@ -1,5 +1,12 @@
 export type HeatmapMode = "threshold" | "supra-threshold";
 
+export type CompareStage = "uploading" | "waking" | "scoring";
+
+export type CompareStreamEvent =
+  | { type: "status"; stage: Exclude<CompareStage, "uploading"> }
+  | { type: "result"; data: CompareResult }
+  | { type: "error"; error: string; status?: number };
+
 export type DisplayCategory = "Desktop" | "Mobile" | "VR";
 
 export interface DisplayPreset {

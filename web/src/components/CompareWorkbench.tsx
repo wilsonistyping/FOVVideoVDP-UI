@@ -6,7 +6,13 @@ import { ComparisonViewer, type ViewMode } from "./ComparisonViewer";
 import { DisplayPresetPicker } from "./DisplayPresetPicker";
 import { JodReadout } from "./JodReadout";
 import { MediaDropzone } from "./MediaDropzone";
-import type { CompareResult, HeatmapMode, MediaAsset } from "@/lib/types";
+import type {
+  CompareResult,
+  CompareStage,
+  CompareStreamEvent,
+  HeatmapMode,
+  MediaAsset,
+} from "@/lib/types";
 
 function loadAssetFromFile(file: File): Promise<MediaAsset> {
   return new Promise((resolve, reject) => {
@@ -37,16 +43,29 @@ export function CompareWorkbench() {
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [isLoadingSample, setIsLoadingSample] = useState(false);
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const compareAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const urls = objectUrlsRef.current;
     return () => {
+      compareAbortRef.current?.abort();
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const started = performance.now();
+    const id = window.setInterval(() => {
+      setElapsedMs(performance.now() - started);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isRunning]);
 
   function replaceSlot(
     current: MediaAsset | null,
@@ -145,9 +164,19 @@ export function CompareWorkbench() {
     reference && test && !dimensionMismatch && !isRunning,
   );
 
+  function handleCancelCompare() {
+    compareAbortRef.current?.abort();
+  }
+
   async function handleCompare() {
     if (!reference || !test || dimensionMismatch) return;
+    compareAbortRef.current?.abort();
+    const controller = new AbortController();
+    compareAbortRef.current = controller;
+
     setIsRunning(true);
+    setCompareStage("uploading");
+    setElapsedMs(0);
     setError(null);
 
     try {
@@ -160,22 +189,83 @@ export function CompareWorkbench() {
       const response = await fetch("/api/compare", {
         method: "POST",
         body: formData,
+        headers: { Accept: "application/x-ndjson" },
+        signal: controller.signal,
       });
 
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(
-          (payload && typeof payload.error === "string" && payload.error) ||
-            `Comparison failed (HTTP ${response.status}).`,
-        );
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!response.ok || !contentType.includes("application/x-ndjson")) {
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(
+            (payload && typeof payload.error === "string" && payload.error) ||
+              `Comparison failed (HTTP ${response.status}).`,
+          );
+        }
+        setResult(payload as CompareResult);
+        setViewMode("heatmap");
+        return;
       }
 
-      setResult(payload as CompareResult);
+      if (!response.body) {
+        throw new Error("Empty comparison response.");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let completed: CompareResult | null = null;
+
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let newlineIdx = buffer.indexOf("\n");
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx).trim();
+          buffer = buffer.slice(newlineIdx + 1);
+          if (line) {
+            const event = JSON.parse(line) as CompareStreamEvent;
+            if (event.type === "status") {
+              setCompareStage(event.stage);
+            } else if (event.type === "error") {
+              throw new Error(event.error || "Comparison failed.");
+            } else if (event.type === "result") {
+              completed = event.data;
+            }
+          }
+          newlineIdx = buffer.indexOf("\n");
+        }
+      }
+
+      const trailing = buffer.trim();
+      if (trailing) {
+        const event = JSON.parse(trailing) as CompareStreamEvent;
+        if (event.type === "error") {
+          throw new Error(event.error || "Comparison failed.");
+        } else if (event.type === "result") {
+          completed = event.data;
+        }
+      }
+
+      if (!completed) {
+        throw new Error("Comparison ended before returning a result.");
+      }
+
+      setResult(completed);
       setViewMode("heatmap");
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       setError(err instanceof Error ? err.message : "Comparison failed.");
     } finally {
+      if (compareAbortRef.current === controller) {
+        compareAbortRef.current = null;
+      }
       setIsRunning(false);
+      setCompareStage(null);
     }
   }
 
@@ -279,24 +369,35 @@ export function CompareWorkbench() {
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={!canCompare}
-              onClick={handleCompare}
-              className="w-full h-9 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-medium text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:hover:bg-amber-400 disabled:cursor-not-allowed"
-            >
-              {isRunning ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            {isRunning ? (
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled
+                  className="flex-1 h-9 rounded-md bg-amber-400/20 text-amber-200 border border-amber-400/40 font-medium text-xs inline-flex items-center justify-center gap-1.5 cursor-wait"
+                >
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
                   Comparing…
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  Compare
-                </>
-              )}
-            </button>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelCompare}
+                  className="px-3 h-9 rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700/90 text-xs font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!canCompare}
+                onClick={handleCompare}
+                className="w-full h-9 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-medium text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:hover:bg-amber-400 disabled:cursor-not-allowed"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Compare
+              </button>
+            )}
 
             {(dimensionMismatch || error) && (
               <div
@@ -320,6 +421,9 @@ export function CompareWorkbench() {
           onViewModeChange={setViewMode}
           onLoadSample={handleLoadSample}
           isLoadingSample={isLoadingSample}
+          isRunning={isRunning}
+          compareStage={compareStage}
+          elapsedMs={elapsedMs}
         />
       </main>
     </div>
