@@ -1,19 +1,19 @@
 # FOVVideoVDP UI
 
-Compare two images to see which differences viewers are likely to notice on a particular display.
+Compare a reference image against a compressed or edited copy to map which differences viewers will notice on a specific display.
 
 [Try the live demo](https://fovvideovdp.up.railway.app/)
 
-![A bridge photo beside its JPEG quality 15 heatmap. Red bands mark visible changes in the sky. The score is 8.73 out of 10 on a 4K monitor.](docs/screenshots/comparison.webp)
+![Side-by-side view of a bridge photo and its JPEG quality 15 threshold heatmap on a 4K monitor preset, with synchronized crosshairs on a bridge tower, red compression bands in the sky and an 8.73/10 score.](docs/screenshots/comparison.webp)
 
 ## Stack
 
-- **Web** — Next.js App Router, React, TypeScript and Tailwind CSS. The browser uses Canvas to generate test images.
-- **Worker** — Python, FastAPI and PyTorch. [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`) computes the perceptual quality score and heatmap.
+- **Web** — Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4. Generates JPEG/WebP, grain, blur and scale variants on Canvas, caching the decoded reference and dropping stale previews during fast drags. Inspection tools pair synchronized crosshairs with a 5%-step wipe, adjustable heatmap opacity and interval sliders whose ticks inset to align with the thumb at both ends.
+- **Worker** — Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, returning threshold or supra-threshold heatmaps and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate.
 
 ## Local development
 
-Use Node.js 22, npm and [uv](https://docs.astral.sh/uv/). Start each service in a separate terminal from the repository root.
+Use Node.js 22, npm and [uv](https://docs.astral.sh/uv/). Run the worker and web app in separate terminals from the repository root.
 
 ### Worker
 
@@ -30,7 +30,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The Next.js route `/api/compare` forwards requests to `http://127.0.0.1:8000` by default. Set `WORKER_URL` in `web/.env.local` to use another worker.
+Open [localhost:3000](http://localhost:3000). The Next.js route `/api/compare` forwards requests to `http://127.0.0.1:8000` by default; set `WORKER_URL` in `web/.env.local` to point elsewhere.
 
 ## Deployment
 
@@ -45,11 +45,11 @@ Railway runs two services from this repository in the same project.
 | Health check | `/` | None |
 | Variables | `WORKER_URL=http://worker.railway.internal:8000` | `PORT=8000`, `OMP_NUM_THREADS=2` |
 
-Keep one web replica because the rate limits use in-memory counters. The web service allows 30 requests per IP address per hour and 300 total per 24 hours.
+`/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) use in-memory counters.
 
 ## Sample images
 
-The [sample photo](web/public/samples/reference.png) is a 1280×850 version of [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0). The app generates the test image in the browser, starting at JPEG quality 25.
+The [sample photo](web/public/samples/reference.png) is a 1280×850 version of [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0). The app generates the default JPEG quality 25 test image in the browser.
 
 The [sample script](worker/scripts/generate_samples.py) also saves a [PNG copy](web/public/samples/test.png) of the JPEG quality 25 result.
 
