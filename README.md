@@ -1,57 +1,60 @@
 # FOVVideoVDP UI
 
-Web interface for comparing visual differences between images and videos using [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`).
+Compare a reference image against a compressed or edited copy to map which differences viewers will notice on a specific display.
 
-## Structure
+[Try the live demo](https://fovvideovdp.up.railway.app/)
 
-- `web/` — Next.js App Router frontend and API proxy route handlers
-- `worker/` — Python compute service wrapping `pyfvvdp` (FastAPI server + optional Modal GPU entry point)
+![Side-by-side view of a bridge photo and its JPEG quality 15 threshold heatmap on a 4K monitor preset, with synchronized crosshairs on a bridge tower, red compression bands in the sky and an 8.73/10 score.](docs/screenshots/comparison.webp)
+
+## Stack
+
+- **Web** — Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4. Generates JPEG/WebP, grain, blur and scale variants on Canvas, caching the decoded reference and dropping stale previews during fast drags. Inspection tools pair synchronized crosshairs with a 5%-step wipe, adjustable heatmap opacity and interval sliders whose ticks inset to align with the thumb at both ends.
+- **Worker** — Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, returning threshold or supra-threshold heatmaps and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate.
 
 ## Local development
 
-### 1. Python worker
+Use Node.js 22, npm and [uv](https://docs.astral.sh/uv/). Run the worker and web app in separate terminals from the repository root.
 
-```bash
+### Worker
+
+```sh
 cd worker
-uv venv --python 3.12
-uv pip install -e .
-uv run uvicorn app:app --reload --port 8000
+uv run --python 3.12 uvicorn app:app --reload --port 8000
 ```
 
-### 2. Next.js web app
+### Web
 
-```bash
+```sh
 cd web
-npm install
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. The Next.js API route forwards comparison requests to `WORKER_URL` (defaults to `http://127.0.0.1:8000`).
+Open [localhost:3000](http://localhost:3000). The Next.js route `/api/compare` forwards requests to `http://127.0.0.1:8000` by default; set `WORKER_URL` in `web/.env.local` to point elsewhere.
 
 ## Deployment
 
-Both halves run as services in one Railway project, built from this repo.
+Railway runs two services from this repository in the same project.
 
-| Setting | `web` | `worker` |
-|---|---|---|
+| Setting | Web | Worker |
+| --- | --- | --- |
 | Root directory | `/web` | `/worker` |
-| Builder | Railpack | `worker/Dockerfile` (CPU PyTorch) |
-| Public domain | Yes | No, private network only |
+| Build | Railpack | [Dockerfile](worker/Dockerfile) with CPU-only PyTorch |
+| Network | Public | Private |
 | Sleeps when idle | No | Yes |
-| Healthcheck path | `/` | None, Railway's probes would keep it awake |
-| Limits per replica | Plan default | 2 vCPU, 6 GB |
+| Health check | `/` | None |
 | Variables | `WORKER_URL=http://worker.railway.internal:8000` | `PORT=8000`, `OMP_NUM_THREADS=2` |
 
-A 4096×4096 comparison peaks near 4.7 GB of memory, and the worker runs one comparison at a time. The web app allows 30 comparisons per hour per visitor and 300 per day in total. Counts are in memory, so run one `web` replica.
+`/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) use in-memory counters.
 
 ## Sample images
 
-`web/public/samples/reference.png` is derived from [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0 Public Domain), downscaled to 1280×850; `test.png` is a JPEG-compressed (`quality=25`, 4:2:0) variant. Regenerate both with `python worker/scripts/generate_samples.py`.
+The [sample photo](web/public/samples/reference.png) is a 1280×850 version of [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0). The app generates the default JPEG quality 25 test image in the browser.
 
-## Attribution & License
+The [sample script](worker/scripts/generate_samples.py) also saves a [PNG copy](web/public/samples/test.png) of the JPEG quality 25 result.
 
-The UI and wrapper code in this repository are licensed under the MIT License (see [LICENSE](./LICENSE)).
+## Attribution and license
 
-Perceptual quality scoring uses [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`), licensed under **CC BY-NC 4.0** (non-commercial use only):
+The UI and worker code use the [MIT License](LICENSE). FovVideoVDP uses [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) for non-commercial use.
 
 > Rafał K. Mantiuk, Gyorgy Denes, Alexandre Chapiro, Anton Kaplanyan, Gizem Rufo, Romain Bachy, Trisha Lian, and Anjul Patney. *FovVideoVDP: A visible difference predictor for wide field-of-view video.* ACM Transactions on Graphics (Proc. SIGGRAPH), 40(4), 2021.
