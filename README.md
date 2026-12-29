@@ -47,6 +47,10 @@ Railway runs two services from this repository in the same project.
 
 `/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) use in-memory counters.
 
+Railway uses `X-Real-IP`. Before deploying on Cloud Run, verify that the last `X-Forwarded-For` entry at the web service is the visitor address. An extra proxy can put its own address there and make visitors share a limit.
+
+Run `npm run build && npm test` in `web/` to check both header formats against a local worker stub.
+
 ## Sample images
 
 The [sample photo](web/public/samples/reference.png) is a 1280×850 version of [*General Rafael Urdaneta Bridge view from the lake to Cabimas side*](https://commons.wikimedia.org/wiki/File:General_Rafael_Urdaneta_Bridge_view_from_the_lake_to_Cabimas_side.jpg) by Wilfredo Rodríguez (CC0 1.0). The app generates the default JPEG quality 25 test image in the browser.

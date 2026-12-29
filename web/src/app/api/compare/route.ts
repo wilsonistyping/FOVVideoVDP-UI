@@ -90,9 +90,8 @@ function validateFile(entry: FormDataEntryValue | null, label: string): File {
 }
 
 export async function POST(request: Request) {
-  // Cloud Run (which sets K_SERVICE) appends the visitor's address last in
-  // X-Forwarded-For; earlier entries can be faked. Railway's edge sets X-Real-IP.
-  // Local dev has neither.
+  // The Cloud Run path assumes the edge puts the visitor last. An extra
+  // proxy can change that position. Railway supplies X-Real-IP instead.
   const visitorIp = process.env.K_SERVICE
     ? request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown"
     : request.headers.get("x-real-ip");
