@@ -6,11 +6,12 @@ directly inside Modal (`modal_app.py`) for serverless GPU execution.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from engine import DISPLAY_PRESETS, active_device, compare_images
@@ -24,6 +25,11 @@ ALLOWED_CONTENT_TYPES = {
     "image/bmp",
     "image/tiff",
 }
+
+# Scoring blocks the event loop, so hang-ups only register between runs.
+HANGUP_CHECK_S = 0.02
+
+_turn = asyncio.Lock()
 
 app = FastAPI(title="FOVVideoVDP Worker", version="0.1.0")
 
@@ -72,6 +78,7 @@ def list_displays() -> dict:
 
 @app.post("/compare")
 async def compare_endpoint(
+    request: Request,
     reference: Annotated[UploadFile, File(...)],
     test: Annotated[UploadFile, File(...)],
     display_name: Annotated[str, Form()] = "standard_4k",
@@ -82,15 +89,20 @@ async def compare_endpoint(
 ) -> dict:
     _check_shared_secret(x_worker_token)
 
-    ref_bytes = await _read_bounded_image(reference, "Reference")
-    test_bytes = await _read_bounded_image(test, "Test")
+    async with _turn:
+        await asyncio.sleep(HANGUP_CHECK_S)
+        if await request.is_disconnected():
+            raise HTTPException(status_code=499, detail="Comparison canceled.")
 
-    try:
-        return compare_images(
-            reference_bytes=ref_bytes,
-            test_bytes=test_bytes,
-            setup=Setup(display_name, distance_m, fit_screen),
-            with_gaze=gaze,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        ref_bytes = await _read_bounded_image(reference, "Reference")
+        test_bytes = await _read_bounded_image(test, "Test")
+
+        try:
+            return compare_images(
+                reference_bytes=ref_bytes,
+                test_bytes=test_bytes,
+                setup=Setup(display_name, distance_m, fit_screen),
+                with_gaze=gaze,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
