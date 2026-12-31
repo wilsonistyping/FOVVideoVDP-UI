@@ -130,6 +130,12 @@ export function CompareWorkbench() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [isLoadingSample, setIsLoadingSample] = useState(true);
 
+  const degradedCopy =
+    reference && test?.madeFrom?.referenceUrl === reference.objectUrl
+      ? test.madeFrom
+      : null;
+  const degradedIsCurrent = degradedCopy?.degradation === degradation;
+
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const compareAbortRef = useRef<AbortController | null>(null);
   const degradeJobRef = useRef(0);
@@ -177,7 +183,7 @@ export function CompareWorkbench() {
   }, []);
 
   useEffect(() => {
-    if (testSource !== "degrade" || !reference) return;
+    if (testSource !== "degrade" || !reference || degradedIsCurrent) return;
 
     let cancelled = false;
     const jobId = ++degradeJobRef.current;
@@ -213,7 +219,10 @@ export function CompareWorkbench() {
             objectUrlsRef.current.delete(prev.objectUrl);
           }
           objectUrlsRef.current.add(asset.objectUrl);
-          return asset;
+          return {
+            ...asset,
+            madeFrom: { referenceUrl: reference.objectUrl, degradation },
+          };
         });
         setResults(NO_RESULTS);
         setError(null);
@@ -235,8 +244,9 @@ export function CompareWorkbench() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      setIsGeneratingTest(false);
     };
-  }, [testSource, reference, degradation]);
+  }, [testSource, reference, degradation, degradedIsCurrent]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -268,6 +278,10 @@ export function CompareWorkbench() {
     try {
       const asset = await loadAssetFromFile(file);
       replaceSlot(reference, asset, setReference);
+      // The Degrade tab makes a new copy itself. Elsewhere the old one is stale.
+      if (degradedCopy && testSource === "upload") {
+        replaceSlot(test, null, setTest);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
     }
@@ -275,7 +289,7 @@ export function CompareWorkbench() {
 
   function handleClearReference() {
     replaceSlot(reference, null, setReference);
-    if (testSource === "degrade") {
+    if (testSource === "degrade" || degradedCopy) {
       replaceSlot(test, null, setTest);
     }
   }
@@ -294,16 +308,17 @@ export function CompareWorkbench() {
     if (next === testSource) return;
     lastDegradedRefUrlRef.current = null;
     setTestSource(next);
-    if (next === "upload") {
-      replaceSlot(test, null, setTest);
-    }
   }
 
   function handleSwap() {
     if (!reference && !test) return;
     const prevRef = reference;
     const prevTest = test;
-    setTestSource("upload");
+    setTestSource(
+      prevTest && prevRef?.madeFrom?.referenceUrl === prevTest.objectUrl
+        ? "degrade"
+        : "upload",
+    );
     setReference(prevTest);
     setTest(prevRef);
     setResults(NO_RESULTS);
@@ -543,7 +558,7 @@ export function CompareWorkbench() {
                 <MediaDropzone
                   label="Test"
                   hideHeader
-                  asset={test}
+                  asset={degradedCopy ? null : test}
                   onSelectFile={handleSelectTest}
                   onClear={() => replaceSlot(test, null, setTest)}
                   disabled={isRunning}
