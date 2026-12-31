@@ -1,3 +1,5 @@
+import type { DegradationConfig } from "./degrade";
+
 export type HeatmapMode = "threshold" | "supra-threshold";
 
 export type CompareStage = "uploading" | "waking" | "scoring";
@@ -28,6 +30,8 @@ export interface ViewingSetup {
 export interface MediaAsset {
   file: File;
   objectUrl: string;
+  /** Set on copies the Degrade tab made. */
+  madeFrom?: { referenceUrl: string; degradation: DegradationConfig };
   width: number;
   height: number;
 }
