@@ -1,8 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 interface IntervalSliderProps {
   id: string;
   label: string;
+  /** Help shown beside the label. */
+  info?: ReactNode;
   value: number;
   min: number;
   max: number;
@@ -13,13 +17,17 @@ interface IntervalSliderProps {
   onChange: (value: number) => void;
   disabled?: boolean;
   className?: string;
-  /** Puts the label and value on the same line as the track. */
+  /**
+   * Puts the label and value on the same line as the track. Set `--slider-label`
+   * on a parent to line up the tracks of several sliders.
+   */
   inline?: boolean;
 }
 
 export function IntervalSlider({
   id,
   label,
+  info,
   value,
   min,
   max,
@@ -45,7 +53,7 @@ export function IntervalSlider({
     <div
       className={`${
         inline
-          ? "grid grid-cols-[auto_1fr_36px] items-start gap-x-2.5"
+          ? "grid grid-cols-[var(--slider-label,auto)_1fr_minmax(36px,auto)] items-start gap-x-2.5"
           : "flex flex-col gap-0.5"
       } ${disabled ? "opacity-45" : ""} ${className}`}
     >
@@ -54,10 +62,13 @@ export function IntervalSlider({
           inline ? "contents text-xs" : "flex items-center justify-between text-xs"
         }
       >
-        <label htmlFor={id} className="text-zinc-400 leading-5">
-          {label}
-        </label>
-        <span className={`tabular-nums text-zinc-200 leading-5 ${inline ? "order-last text-right" : ""}`}>
+        <span className="flex items-center gap-1.5">
+          <label htmlFor={id} className="text-zinc-400 leading-5">
+            {label}
+          </label>
+          {info}
+        </span>
+        <span className={`whitespace-nowrap tabular-nums text-zinc-200 leading-5 ${inline ? "order-last text-right" : ""}`}>
           {formatValue(value)}
         </span>
       </div>

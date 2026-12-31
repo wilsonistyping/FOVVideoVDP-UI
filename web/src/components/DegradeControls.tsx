@@ -36,7 +36,7 @@ export function DegradeControls({
   const isActive = hasActiveDegradation(config);
 
   return (
-    <div className="rounded-md bg-zinc-900/60 border border-zinc-800/80 p-2.5 flex flex-col gap-1.5">
+    <div className="rounded-md bg-zinc-900/60 border border-zinc-800/80 p-2.5 flex flex-col gap-1.5 [--slider-label:42px]">
       <div className="pb-0.5">
         <div className="flex items-center justify-between text-xs mb-1">
           <span className="text-zinc-400">Compression</span>
@@ -83,6 +83,7 @@ export function DegradeControls({
 
       {config.compression !== "none" && (
         <IntervalSlider
+          inline
           id="degrade-quality"
           label="Quality"
           value={config.quality}
@@ -98,6 +99,7 @@ export function DegradeControls({
       )}
 
       <IntervalSlider
+        inline
         id="degrade-grain"
         label="Grain"
         value={config.grain}
@@ -113,6 +115,7 @@ export function DegradeControls({
       />
 
       <IntervalSlider
+        inline
         id="degrade-blur"
         label="Blur"
         value={config.blur}
@@ -128,6 +131,7 @@ export function DegradeControls({
       />
 
       <IntervalSlider
+        inline
         id="degrade-scale"
         label="Scale"
         value={config.scale}
