@@ -1,8 +1,12 @@
-import type { DifferenceMap, HeatmapMode } from "./types";
+import type { DifferenceMap, GazePass, HeatmapMode } from "./types";
+
+/** Turns a packed level back into JOD. */
+export type LevelScale = Pick<DifferenceMap, "peak" | "exponent">;
 
 /** A difference map decoded for painting, with the test image's shading. */
 export interface DecodedMap {
   source: DifferenceMap;
+  scale: LevelScale;
   width: number;
   height: number;
   /** Difference per pixel, packed as in `DifferenceMap`. */
@@ -73,21 +77,37 @@ function shadeFrom(pixels: Uint8ClampedArray): Uint8Array {
   return tones.map((tone) => curve[tone]);
 }
 
+async function readLevels(url: string, width: number, height: number) {
+  const pixels = await readPixels(url, width, height);
+  const levels = new Uint8Array(width * height);
+  for (let i = 0; i < levels.length; i += 1) levels[i] = pixels[i * 4];
+  return levels;
+}
+
+export function decodeGazeMaps(pass: GazePass, width: number, height: number) {
+  return Promise.all(pass.mapUrls.map((url) => readLevels(url, width, height)));
+}
+
 export async function decodeMap(
   source: DifferenceMap,
   testUrl: string,
 ): Promise<DecodedMap> {
   const { width, height } = source;
-  const [mapPixels, testPixels] = await Promise.all([
-    readPixels(source.dataUrl, width, height),
+  const [levels, testPixels] = await Promise.all([
+    readLevels(source.dataUrl, width, height),
     readPixels(testUrl, width, height),
   ]);
-  const levels = new Uint8Array(width * height);
-  for (let i = 0; i < levels.length; i += 1) levels[i] = mapPixels[i * 4];
-  return { source, width, height, levels, shade: shadeFrom(testPixels) };
+  return {
+    source,
+    scale: source,
+    width,
+    height,
+    levels,
+    shade: shadeFrom(testPixels),
+  };
 }
 
-function levelToJod(level: number, { peak, exponent }: DifferenceMap) {
+function levelToJod(level: number, { peak, exponent }: LevelScale) {
   return peak * (level / 255) ** (1 / exponent);
 }
 
@@ -95,16 +115,16 @@ function levelToJod(level: number, { peak, exponent }: DifferenceMap) {
 export function jodAt(map: DecodedMap, x: number, y: number): number {
   const column = Math.min(map.width - 1, Math.floor(x * map.width));
   const row = Math.min(map.height - 1, Math.floor(y * map.height));
-  return levelToJod(map.levels[row * map.width + column], map.source);
+  return levelToJod(map.levels[row * map.width + column], map.scale);
 }
 
 /** Color for each packed level, scaled so every color has the same brightness. */
-function colorTable(mode: HeatmapMode, source: DifferenceMap): Float32Array {
+function colorTable(mode: HeatmapMode, scale: LevelScale): Float32Array {
   const stops = COLOR_STOPS[mode];
   const table = new Float32Array(256 * 3);
   for (let level = 0; level < 256; level += 1) {
     const at =
-      Math.min(1, levelToJod(level, source)) * (stops.length - 1);
+      Math.min(1, levelToJod(level, scale)) * (stops.length - 1);
     const from = Math.min(stops.length - 2, Math.floor(at));
     const mix = at - from;
     const [a, b] = [stops[from], stops[from + 1]];
@@ -125,7 +145,7 @@ export function paintMap(
   const context = canvas.getContext("2d");
   if (!context) return;
   const image = context.createImageData(map.width, map.height);
-  const colors = colorTable(mode, map.source);
+  const colors = colorTable(mode, map.scale);
   const { data } = image;
   for (let i = 0; i < map.levels.length; i += 1) {
     const color = map.levels[i] * 3;

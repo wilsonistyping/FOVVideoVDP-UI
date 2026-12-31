@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import io
-import math
 import time
 from dataclasses import dataclass
 from typing import Literal
@@ -13,17 +12,14 @@ import numpy as np
 import torch
 from PIL import Image, ImageOps
 
-from metric import Setup, score_pair
+from metric import GAZE_BLEND_EXPONENT, GazePass, Setup, score_pair
 
 MAX_IMAGE_SIDE = 4096
 MIN_DISTANCE_M = 0.1
 MAX_DISTANCE_M = 10.0
 # Map pixels are stored as round(255 * (value / peak) ** MAP_EXPONENT), which keeps
-# fine steps where differences are faint.
-MAP_EXPONENT = 0.35
-# Standard normal quantile Phi^-1(0.75) used by the Thurstonian JOD scale
-# so that a 1.0 JOD difference corresponds to 75% pairwise preference.
-_JOD_Z_75 = 0.6744897501960817
+# fine steps where differences are faint and lets the browser blend gaze maps directly.
+MAP_EXPONENT = GAZE_BLEND_EXPONENT
 
 
 @dataclass(frozen=True)
@@ -53,14 +49,6 @@ def active_device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def jod_to_preference_pct(jod: float) -> float:
-    """Probability (%) that a viewer prefers the reference over the test image."""
-    jod_drop = max(0.0, 10.0 - jod)
-    z = _JOD_Z_75 * jod_drop
-    prob = 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
-    return round(prob * 100.0, 1)
-
-
 def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
@@ -77,18 +65,48 @@ def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
         raise ValueError(f"Could not decode {label} image: {exc}") from exc
 
 
-def _encode_map(jod_map: np.ndarray) -> dict:
-    peak = max(float(jod_map.max()), 1e-6)
+def _map_data_url(jod_map: np.ndarray, peak: float, quality: int) -> str:
+    # JPEG is under half the size of PNG and ten times quicker to write. Scores
+    # never come from these pixels.
     pixels = np.round(255.0 * (jod_map / peak) ** MAP_EXPONENT).astype(np.uint8)
     buf = io.BytesIO()
-    Image.fromarray(pixels).save(buf, format="PNG")
+    Image.fromarray(pixels).save(buf, format="JPEG", quality=quality)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def _peak(jod_map: np.ndarray) -> float:
+    return max(float(jod_map.max()), 1e-6)
+
+
+def _encode_map(jod_map: np.ndarray) -> dict:
+    peak = _peak(jod_map)
     return {
-        "dataUrl": f"data:image/png;base64,{b64}",
-        "width": pixels.shape[1],
-        "height": pixels.shape[0],
+        "dataUrl": _map_data_url(jod_map, peak, quality=95),
+        "width": jod_map.shape[1],
+        "height": jod_map.shape[0],
         "peak": peak,
         "exponent": MAP_EXPONENT,
+    }
+
+
+def _encode_gaze(gaze: GazePass) -> dict:
+    peak = _peak(gaze.maps)
+    bands, _, rows, columns = gaze.table.shape
+    table = (gaze.table**GAZE_BLEND_EXPONENT).astype("<f4")
+    return {
+        "mapUrls": [_map_data_url(level, peak, quality=90) for level in gaze.maps],
+        "peak": peak,
+        "exponent": GAZE_BLEND_EXPONENT,
+        "maxAngle": gaze.max_angle,
+        "extent": gaze.extent,
+        "table": base64.b64encode(table.tobytes()).decode("ascii"),
+        "bands": bands,
+        "rows": rows,
+        "columns": columns,
+        "beta": gaze.beta,
+        "jodScale": gaze.scale,
+        "jodExponent": gaze.exponent,
     }
 
 
@@ -105,7 +123,9 @@ def _check_setup(setup: Setup) -> None:
         )
 
 
-def compare_images(reference_bytes: bytes, test_bytes: bytes, setup: Setup) -> dict:
+def compare_images(
+    reference_bytes: bytes, test_bytes: bytes, setup: Setup, with_gaze: bool = False
+) -> dict:
     _check_setup(setup)
 
     ref_rgb = _decode_rgb_image(reference_bytes, "Reference")
@@ -121,18 +141,18 @@ def compare_images(reference_bytes: bytes, test_bytes: bytes, setup: Setup) -> d
     device_name = active_device()
     started = time.perf_counter()
 
-    jod, jod_map = score_pair(test_rgb, ref_rgb, setup, device_name)
+    jod, jod_map, gaze = score_pair(
+        test_rgb, ref_rgb, setup, device_name, with_gaze
+    )
     elapsed_ms = round((time.perf_counter() - started) * 1000)
-    jod_value = round(jod, 3)
 
     height, width = ref_rgb.shape[:2]
     return {
-        "jod": jod_value,
-        "jodDrop": round(max(0.0, 10.0 - jod_value), 3),
-        "refPreferencePct": jod_to_preference_pct(jod_value),
+        "jod": round(jod, 3),
         "width": width,
         "height": height,
         "map": _encode_map(jod_map),
+        "gaze": _encode_gaze(gaze) if gaze else None,
         "device": device_name,
         "elapsedMs": elapsed_ms,
     }

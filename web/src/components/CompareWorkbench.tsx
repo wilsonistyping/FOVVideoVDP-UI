@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -23,16 +23,21 @@ import {
   summarizeDegradation,
   type DegradationConfig,
 } from "@/lib/degrade";
+import { scoreAt, unpackGaze } from "@/lib/gaze";
 import type {
   CompareResult,
   CompareStage,
   CompareStreamEvent,
+  GazePoint,
   HeatmapMode,
   MediaAsset,
   ViewingSetup,
 } from "@/lib/types";
 
 type TestSourceMode = "degrade" | "upload";
+
+// On the Test side, clear of the wipe handle in the middle.
+const FIRST_GAZE: GazePoint = { x: 0.75, y: 0.5 };
 
 const HEATMAP_OPTIONS = [
   { id: "threshold", label: "Threshold" },
@@ -106,7 +111,19 @@ export function CompareWorkbench() {
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("threshold");
   const [viewMode, setViewMode] = useState<ViewMode>("wipe");
   const [results, setResults] = useState<Results>(NO_RESULTS);
-  const result = results.get(setupKey(setup)) ?? null;
+  const [gazeOn, setGazeOn] = useState(false);
+  const [gazePoint, setGazePoint] = useState<GazePoint>(FIRST_GAZE);
+  const scored = results.get(setupKey(setup)) ?? null;
+  // One gaze pass covers every gaze point, so only a setup without one needs a run.
+  const result = gazeOn && !scored?.gaze ? null : scored;
+  const gazeTable = useMemo(
+    () => (gazeOn && result?.gaze ? unpackGaze(result.gaze) : null),
+    [gazeOn, result],
+  );
+  const gazeJod = useMemo(
+    () => (gazeTable ? scoreAt(gazeTable, gazePoint) : null),
+    [gazeTable, gazePoint],
+  );
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
@@ -341,7 +358,12 @@ export function CompareWorkbench() {
     });
   }
 
-  async function handleCompare() {
+  function handleGazeChange(on: boolean) {
+    setGazeOn(on);
+    if (on && scored && !scored.gaze) handleCompare(true);
+  }
+
+  async function handleCompare(withGaze = gazeOn) {
     if (!reference || !test || dimensionMismatch) return;
     compareAbortRef.current?.abort();
     const controller = new AbortController();
@@ -361,6 +383,7 @@ export function CompareWorkbench() {
         formData.append("distance_m", String(setup.distanceM));
       }
       formData.append("fit_screen", String(setup.fitScreen));
+      if (withGaze) formData.append("gaze", "true");
 
       const response = await fetch("/api/compare", {
         method: "POST",
@@ -646,7 +669,7 @@ export function CompareWorkbench() {
               <button
                 type="button"
                 disabled={!canCompare}
-                onClick={handleCompare}
+                onClick={() => handleCompare()}
                 className="w-full h-9 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-medium text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:hover:bg-amber-400 disabled:cursor-not-allowed"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
@@ -667,13 +690,17 @@ export function CompareWorkbench() {
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col gap-3">
-          <JodReadout result={result} />
+          <JodReadout jod={gazeJod ?? result?.jod ?? null} />
 
           <ComparisonViewer
             reference={reference}
             test={test}
             result={result}
             heatmapMode={heatmapMode}
+            gaze={gazeOn ? gazePoint : null}
+            gazeJod={gazeJod}
+            onGazeToggle={handleGazeChange}
+            onGazeMove={setGazePoint}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             onLoadSample={handleLoadSample}
