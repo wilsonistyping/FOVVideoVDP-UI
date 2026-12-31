@@ -25,9 +25,8 @@ interface ComparisonViewerProps {
   test: MediaAsset | null;
   result: CompareResult | null;
   heatmapMode: HeatmapMode;
-  /** Null while the score covers looking everywhere. */
+  /** Null while the score is non-foveated. */
   gaze: GazePoint | null;
-  gazeJod: number | null;
   onGazeToggle: (on: boolean) => void;
   onGazeMove: (gaze: GazePoint) => void;
   viewMode: ViewMode;
@@ -106,10 +105,6 @@ function ImageTag({
   );
 }
 
-function withScore(label: string, jod: number | null | undefined) {
-  return jod == null ? label : `${label} ${jod.toFixed(2)}`;
-}
-
 function clampPct(value: number) {
   return Math.max(0, Math.min(100, value));
 }
@@ -120,7 +115,6 @@ export function ComparisonViewer({
   result,
   heatmapMode,
   gaze,
-  gazeJod,
   onGazeToggle,
   onGazeMove,
   viewMode,
@@ -303,23 +297,23 @@ export function ComparisonViewer({
           <SegmentedControl
             label="Gaze"
             options={[
-              { id: "everywhere", label: withScore("Everywhere", result?.jod) },
-              { id: "point", label: withScore("One point", gazeJod) },
+              { id: "non-foveated", label: "Non-foveated" },
+              { id: "foveated", label: "Foveated" },
             ]}
-            value={gaze ? "point" : "everywhere"}
-            onChange={(id) => onGazeToggle(id === "point")}
+            value={gaze ? "foveated" : "non-foveated"}
+            onChange={(id) => onGazeToggle(id === "foveated")}
             disabled={!hasBoth || isRunning}
             className="inline-flex bg-zinc-950"
-            optionClassName="px-2.5 py-1 tabular-nums"
+            optionClassName="px-2.5 py-1"
           />
           <InfoTip label="About gaze">
             <p>
-              <strong className="font-medium text-zinc-100">Everywhere</strong>{" "}
+              <strong className="font-medium text-zinc-100">Non-foveated</strong>{" "}
               scores every spot as if someone looks straight at it.
             </p>
             <p>
-              <strong className="font-medium text-zinc-100">One point</strong>{" "}
-              scores the image for someone looking at the ring. Vision gets less
+              <strong className="font-medium text-zinc-100">Foveated</strong>{" "}
+              scores the image for someone looking only at the ring. Vision gets less
               sharp away from it, so flaws there count less.
             </p>
             <p>

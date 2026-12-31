@@ -35,7 +35,16 @@ function preferenceRows(jod: number | null) {
  * Always rendered, with an empty scale before the first comparison, so the
  * image below stays put when a score arrives or is cleared.
  */
-export function JodReadout({ jod }: { jod: number | null }) {
+export function JodReadout({
+  jod: nonFoveatedJod,
+  foveatedJod,
+}: {
+  jod: number | null;
+  /** Null while the score is non-foveated. Takes over as the main score. */
+  foveatedJod: number | null;
+}) {
+  const isFoveated = foveatedJod !== null;
+  const jod = foveatedJod ?? nonFoveatedJod;
   const scorePct = Math.max(0, Math.min(100, (jod ?? 0) * 10));
   const tier = jod === null ? null : jodTier(jod);
   const refPct = jod === null ? 50 : referencePreferencePct(jod);
@@ -47,19 +56,21 @@ export function JodReadout({ jod }: { jod: number | null }) {
     >
       <p role="status" className="sr-only">
         {jod !== null && tier
-          ? `Score ${jod.toFixed(2)} out of 10, ${tier.label}. ${refPct.toFixed(0)}% of viewers would prefer the reference.`
+          ? `${isFoveated ? "Foveated score" : "Score"} ${jod.toFixed(2)} out of 10, ${tier.label}. ${refPct.toFixed(0)}% of viewers would prefer the reference.`
           : ""}
       </p>
 
       <div className="px-3 py-2 flex items-center gap-4">
-        <div className="w-[136px] shrink-0">
+        <div className="w-[152px] shrink-0">
           <div className="h-6 flex items-center gap-1.5">
             {jod !== null && (
               <span className="text-xl font-semibold tabular-nums text-zinc-100 leading-none">
                 {jod.toFixed(2)}
               </span>
             )}
-            <span className="text-xs text-zinc-400">JOD</span>
+            <span className="text-xs whitespace-nowrap text-zinc-400">
+              {isFoveated ? "JOD foveated" : "JOD"}
+            </span>
             <InfoTip label="About the JOD score">
               <p>
                 Just-Objectionable-Difference: how close Test (B) looks to
@@ -96,6 +107,15 @@ export function JodReadout({ jod }: { jod: number | null }) {
             {tier?.label ?? "Not scored"}
           </div>
         </div>
+
+        {isFoveated && nonFoveatedJod !== null && (
+          <div className="shrink-0 text-xs whitespace-nowrap text-zinc-400">
+            <div className="h-6 flex items-center text-sm font-medium tabular-nums text-zinc-200">
+              {nonFoveatedJod.toFixed(2)}
+            </div>
+            <div className="h-4">Non-foveated</div>
+          </div>
+        )}
 
         <div aria-hidden="true" className="flex-1 min-w-0 px-1.5 pt-1">
           <div className="relative h-2 rounded-full bg-zinc-800">
