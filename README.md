@@ -4,12 +4,12 @@ Compare a reference image against a compressed or edited copy to map which diffe
 
 [Try the live demo](https://fovvideovdp.up.railway.app/)
 
-![Side-by-side view of a bridge photo and its JPEG quality 15 threshold heatmap on a 4K monitor preset, with synchronized crosshairs on a bridge tower, red compression bands in the sky and an 8.73/10 score.](docs/screenshots/comparison.webp)
+![Wipe view of a bridge photo on the left and its JPEG quality 15 copy under a threshold heatmap on the right, on a 4K monitor preset, with red compression bands in the sky and an 8.73/10 score.](docs/screenshots/comparison.webp)
 
 ## Stack
 
-- **Web** — Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4. Generates JPEG/WebP, grain, blur and scale variants on Canvas, caching the decoded reference and dropping stale previews during fast drags. Inspection tools pair synchronized crosshairs with a 5%-step wipe, adjustable heatmap opacity and interval sliders whose ticks inset to align with the thumb at both ends.
-- **Worker** — Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, returning threshold or supra-threshold heatmaps and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate.
+- **Web**: Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4. Generates JPEG/WebP, grain, blur and scale variants on Canvas, caching the decoded reference and dropping stale previews during fast drags. Opens on a 5%-step wipe between the two images, with the heatmap as an adjustable layer on the test image, side-by-side panes with synchronized crosshairs and interval sliders whose ticks inset to align with the thumb at both ends.
+- **Worker**: Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, returning threshold or supra-threshold heatmaps and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate.
 
 ## Local development
 
