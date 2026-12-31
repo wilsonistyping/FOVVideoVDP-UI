@@ -3,6 +3,10 @@ const VISITOR_LIMIT = { max: 30, windowMs: HOUR_MS };
 // Bounds the hosting bill when traffic comes from many addresses.
 const SITE_LIMIT = { max: 300, windowMs: 24 * HOUR_MS };
 
+// Each running comparison holds its uploads in memory until the worker answers.
+const MAX_RUNNING_PER_VISITOR = 3;
+const MAX_RUNNING = 8;
+
 interface Window {
   count: number;
   resetAt: number;
@@ -58,4 +62,25 @@ export function takeComparison(visitorId: string): RateLimitRejection | null {
   visitorWindows.set(visitorId, visitor);
   siteWindow.count += 1;
   return null;
+}
+
+const runningByVisitor = new Map<string, number>();
+let running = 0;
+
+/** Reserves room for one comparison and returns its release, or null when full. */
+export function reserveSlot(visitorId: string): (() => void) | null {
+  const mine = runningByVisitor.get(visitorId) ?? 0;
+  if (mine >= MAX_RUNNING_PER_VISITOR || running >= MAX_RUNNING) return null;
+  runningByVisitor.set(visitorId, mine + 1);
+  running += 1;
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    running -= 1;
+    const left = (runningByVisitor.get(visitorId) ?? 1) - 1;
+    if (left > 0) runningByVisitor.set(visitorId, left);
+    else runningByVisitor.delete(visitorId);
+  };
 }

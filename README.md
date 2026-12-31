@@ -45,13 +45,13 @@ Railway runs two services from this repository in the same project.
 | Health check | `/` | None |
 | Variables | `WORKER_URL=http://worker.railway.internal:8000` | `PORT=8000`, `OMP_NUM_THREADS=2` |
 
-`/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) use in-memory counters.
+`/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) and running comparisons (3 per IP, 8 in total) use in-memory counters.
 
 Railway uses `X-Real-IP`. Before deploying on Cloud Run, verify that the last `X-Forwarded-For` entry at the web service is the visitor address. An extra proxy can put its own address there and make visitors share a limit.
 
 Run `python scripts/check_metric.py` in `worker/` to compare the worker's scoring with `pyfvvdp`'s own.
 
-Run `npm run build && npm test` in `web/` to check both header formats against a local worker stub.
+Run `npm run build && npm test` in `web/` to check the limits against a local worker stub, and `uv run python -m unittest discover tests` in `worker/` to check image decoding.
 
 ## Sample images
 
