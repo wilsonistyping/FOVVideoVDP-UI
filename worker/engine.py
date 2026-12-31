@@ -10,7 +10,7 @@ from typing import Literal
 
 import numpy as np
 import torch
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 from metric import GAZE_BLEND_EXPONENT, GazePass, Setup, score_pair
 
@@ -22,6 +22,8 @@ MAX_DISTANCE_M = 10.0
 # Map pixels are stored as round(255 * (value / peak) ** MAP_EXPONENT), which keeps
 # fine steps where differences are faint and lets the browser blend gaze maps directly.
 MAP_EXPONENT = GAZE_BLEND_EXPONENT
+
+_SRGB = ImageCms.createProfile("sRGB")
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,37 @@ def active_device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def _to_srgb(img: Image.Image, profile: bytes) -> Image.Image:
+    try:
+        return ImageCms.profileToProfile(
+            img, ImageCms.ImageCmsProfile(io.BytesIO(profile)), _SRGB, outputMode="RGB"
+        )
+    except (ImageCms.PyCMSError, OSError):
+        # Browsers also ignore a profile that is broken or made for another color mode.
+        return img
+
+
+def _as_shown(img: Image.Image) -> Image.Image:
+    """The image as a browser canvas draws it: 8-bit sRGB, with clear areas on black."""
+    profile = img.info.get("icc_profile")
+    if img.mode.startswith("I;16"):
+        # Pillow's own conversion clips nearly every 16-bit gray to white.
+        img = Image.fromarray(np.round(np.asarray(img) / 257).astype(np.uint8))
+
+    alpha = None
+    if img.has_transparency_data:
+        img = img.convert("RGBA")
+        alpha = img.getchannel("A")
+    if img.mode not in ("RGB", "L", "CMYK"):
+        img = img.convert("RGB")
+    if profile:
+        img = _to_srgb(img, profile)
+    img = img.convert("RGB")
+    if alpha is None:
+        return img
+    return Image.composite(img, Image.new("RGB", img.size), alpha)
+
+
 def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
     try:
         with Image.open(io.BytesIO(raw_bytes), formats=IMAGE_FORMATS) as img:
@@ -61,8 +94,7 @@ def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
                 raise ValueError(
                     f"{label} image is {width}x{height}. Maximum supported size is {MAX_IMAGE_SIDE}px per side."
                 )
-            img = ImageOps.exif_transpose(img).convert("RGB")
-            return np.asarray(img, dtype=np.uint8)
+            return np.asarray(_as_shown(ImageOps.exif_transpose(img)), dtype=np.uint8)
     except ValueError:
         raise
     except Exception as exc:
