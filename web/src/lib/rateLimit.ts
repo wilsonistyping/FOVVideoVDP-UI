@@ -28,15 +28,12 @@ function formatWait(ms: number): string {
   return `${hours} hour${hours === 1 ? "" : "s"}`;
 }
 
-/** Counts one comparison, or returns why it is refused. */
-export function takeComparison(visitorId: string): RateLimitRejection | null {
+/** Counts one try by a visitor, or returns why it is refused. */
+export function takeTry(visitorId: string): RateLimitRejection | null {
   const now = Date.now();
 
   for (const [id, window] of visitorWindows) {
     if (window.resetAt <= now) visitorWindows.delete(id);
-  }
-  if (siteWindow.resetAt <= now) {
-    siteWindow = { count: 0, resetAt: now + SITE_LIMIT.windowMs };
   }
 
   const visitor = visitorWindows.get(visitorId) ?? {
@@ -50,18 +47,41 @@ export function takeComparison(visitorId: string): RateLimitRejection | null {
       retryAfterSeconds: Math.ceil(waitMs / 1000),
     };
   }
-  if (siteWindow.count >= SITE_LIMIT.max) {
-    const waitMs = siteWindow.resetAt - now;
-    return {
-      message: `The site's daily comparison limit is used up. Try again in ${formatWait(waitMs)}.`,
-      retryAfterSeconds: Math.ceil(waitMs / 1000),
-    };
-  }
+  const siteRejection = siteLimitReached();
+  if (siteRejection) return siteRejection;
 
   visitor.count += 1;
   visitorWindows.set(visitorId, visitor);
-  siteWindow.count += 1;
   return null;
+}
+
+function siteLimitReached(): RateLimitRejection | null {
+  const now = Date.now();
+  if (siteWindow.resetAt <= now) {
+    siteWindow = { count: 0, resetAt: now + SITE_LIMIT.windowMs };
+  }
+  if (siteWindow.count < SITE_LIMIT.max) return null;
+  const waitMs = siteWindow.resetAt - now;
+  return {
+    message: `The site's daily comparison limit is used up. Try again in ${formatWait(waitMs)}.`,
+    retryAfterSeconds: Math.ceil(waitMs / 1000),
+  };
+}
+
+/**
+ * Counts one comparison toward the site's day, or returns why it is refused.
+ * Call `refund` if the worker never scores it, so bad uploads can't use up the day.
+ */
+export function takeSiteRun(): RateLimitRejection | { refund: () => void } {
+  const rejection = siteLimitReached();
+  if (rejection) return rejection;
+  const window = siteWindow;
+  window.count += 1;
+  return {
+    refund: () => {
+      window.count -= 1;
+    },
+  };
 }
 
 const runningByVisitor = new Map<string, number>();

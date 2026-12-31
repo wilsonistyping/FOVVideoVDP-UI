@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { BUILD_HEADER, BUILD_ID } from "@/lib/build";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
-import { reserveSlot, takeComparison } from "@/lib/rateLimit";
+import { reserveSlot, takeSiteRun, takeTry, type RateLimitRejection } from "@/lib/rateLimit";
 import type { CompareStreamEvent } from "@/lib/types";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -14,6 +14,10 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/bmp",
   "image/tiff",
 ]);
+
+// An upload holds one of the few running slots, so a stalled one has to end.
+const UPLOAD_IDLE_TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 const WORKER_WAKE_TIMEOUT_MS = 60_000;
 const WORKER_RETRY_DELAY_MS = 500;
@@ -61,22 +65,34 @@ async function wakeWorker(
 }
 
 class BodyTooLargeError extends Error {}
+class UploadTimeoutError extends Error {}
 
-/** Parses the form, giving up as soon as the body passes the limit. */
+/** Parses the form, giving up once the body is too large, stalls or takes too long. */
 async function readForm(request: Request): Promise<FormData> {
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
     throw new BodyTooLargeError();
   }
   // Content-Length can be missing, so count what arrives too.
   let received = 0;
-  let tooLarge = false;
+  let failure: Error | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let totalTimer: ReturnType<typeof setTimeout> | undefined;
   const counted = request.body?.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
+      start(controller) {
+        const stop = () => {
+          failure = new UploadTimeoutError();
+          controller.error(failure);
+        };
+        idleTimer = setTimeout(stop, UPLOAD_IDLE_TIMEOUT_MS);
+        totalTimer = setTimeout(stop, UPLOAD_TIMEOUT_MS);
+      },
       transform(chunk, controller) {
+        idleTimer?.refresh();
         received += chunk.byteLength;
         if (received > MAX_BODY_BYTES) {
-          tooLarge = true;
-          controller.error(new BodyTooLargeError());
+          failure = new BodyTooLargeError();
+          controller.error(failure);
         } else {
           controller.enqueue(chunk);
         }
@@ -88,7 +104,10 @@ async function readForm(request: Request): Promise<FormData> {
       headers: { "Content-Type": request.headers.get("content-type") ?? "" },
     }).formData();
   } catch (err) {
-    throw tooLarge ? new BodyTooLargeError() : err;
+    throw failure ?? err;
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(totalTimer);
   }
 }
 
@@ -144,22 +163,24 @@ export async function POST(request: Request) {
   }
 }
 
+function limitResponse(rejection: RateLimitRejection): Response {
+  return NextResponse.json(
+    { error: rejection.message },
+    {
+      status: 429,
+      headers: { "Retry-After": String(rejection.retryAfterSeconds) },
+    },
+  );
+}
+
 async function compare(
   request: Request,
   visitorIp: string | null,
   wantsStream: boolean,
   holdSlot: () => () => void,
 ): Promise<Response> {
-  const rejection = visitorIp ? takeComparison(visitorIp) : null;
-  if (rejection) {
-    return NextResponse.json(
-      { error: rejection.message },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rejection.retryAfterSeconds) },
-      },
-    );
-  }
+  const rejection = visitorIp ? takeTry(visitorIp) : null;
+  if (rejection) return limitResponse(rejection);
 
   let incoming: FormData;
   try {
@@ -169,6 +190,12 @@ async function compare(
       return NextResponse.json(
         { error: "Each image must be 20 MB or smaller." },
         { status: 413 },
+      );
+    }
+    if (err instanceof UploadTimeoutError) {
+      return NextResponse.json(
+        { error: "The upload took too long. Try again, or use smaller images." },
+        { status: 408, headers: { Connection: "close" } },
       );
     }
     return NextResponse.json(
@@ -227,11 +254,27 @@ async function compare(
     });
   }
 
+  const siteRun = visitorIp ? takeSiteRun() : { refund: () => {} };
+  if (!("refund" in siteRun)) return limitResponse(siteRun);
+  const { refund } = siteRun;
+
+  async function score(onStage?: (stage: "waking" | "scoring") => void) {
+    try {
+      await wakeWorker(workerUrl, request.signal, onStage);
+    } catch (err) {
+      refund();
+      throw err;
+    }
+    const response = await sendToWorker();
+    // The worker refuses images it can't read before it scores anything.
+    if (response.status >= 400 && response.status < 500) refund();
+    return response;
+  }
+
   if (!wantsStream) {
     let workerResponse: Response;
     try {
-      await wakeWorker(workerUrl, request.signal);
-      workerResponse = await sendToWorker();
+      workerResponse = await score();
     } catch (err) {
       if (request.signal.aborted) {
         return new Response(null, { status: 499 });
@@ -280,8 +323,7 @@ async function compare(
       try {
         let workerResponse: Response;
         try {
-          await wakeWorker(workerUrl, request.signal, emitStage);
-          workerResponse = await sendToWorker();
+          workerResponse = await score(emitStage);
         } catch (err) {
           if (!request.signal.aborted) {
             console.error(`Worker unreachable at ${workerUrl}`, err);

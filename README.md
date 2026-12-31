@@ -45,7 +45,7 @@ Railway runs two services from this repository in the same project.
 | Health check | `/` | None |
 | Variables | `WORKER_URL=http://worker.railway.internal:8000` | `PORT=8000`, `OMP_NUM_THREADS=2` |
 
-`/api/compare` retries the worker's `/health` for up to 60 seconds while it wakes, then sends the comparison once, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) and running comparisons (3 per IP, 8 in total) use in-memory counters.
+`/api/compare` retries the worker's `/health` for up to 60 seconds while it wakes, then sends the comparison once, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 tries per IP per hour, 300 scored comparisons per 24 hours) and running comparisons (3 per IP, 8 in total) use in-memory counters.
 
 Railway uses `X-Real-IP`. Before deploying on Cloud Run, verify that the last `X-Forwarded-For` entry at the web service is the visitor address. An extra proxy can put its own address there and make visitors share a limit.
 
