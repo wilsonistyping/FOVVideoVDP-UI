@@ -1,7 +1,7 @@
 // Runs against a production build: `npm run build && npm test`.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { test } from "node:test";
 import { startWeb } from "./web-server.mjs";
 
@@ -229,6 +229,72 @@ test("running comparisons are capped and free their slot", TEST_OPTIONS, async (
   await untilHeld(12);
   for (const response of held.slice(9)) response.end("{}");
   for (const response of await Promise.all(again)) assert.equal(response.status, 200);
+});
+
+test("only scored comparisons use up the site's day", TEST_OPTIONS, async (t) => {
+  const DAILY_LIMIT = 300;
+  let readable = false;
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (request.url === "/compare" && !readable) response.statusCode = 422;
+      response.end("{}");
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const webUrl = await startWeb(t, `http://127.0.0.1:${server.address().port}`, {});
+  let visitors = 0;
+  async function send(body) {
+    visitors += 1;
+    const response = await fetch(`${webUrl}/api/compare`, {
+      method: "POST",
+      headers: { "X-Real-IP": `visitor-${visitors}` },
+      body,
+    });
+    await response.arrayBuffer();
+    return response.status;
+  }
+
+  for (let n = 0; n <= DAILY_LIMIT; n += 1) assert.equal(await send(new FormData()), 400);
+  for (let n = 0; n <= DAILY_LIMIT; n += 1) assert.equal(await send(imagePair()), 422);
+  readable = true;
+  for (let n = 0; n < DAILY_LIMIT; n += 1) assert.equal(await send(imagePair()), 200);
+  assert.equal(await send(imagePair()), 429);
+});
+
+test("a stalled upload ends and frees its slot", TEST_OPTIONS, async (t) => {
+  const worker = await startWorker(t);
+  const webUrl = await startWeb(t, worker.url, {});
+  const stalled = [1, 2, 3].map(() => {
+    const upload = httpRequest(`${webUrl}/api/compare`, {
+      method: "POST",
+      headers: {
+        "X-Real-IP": VISITOR_A,
+        "Content-Type": "multipart/form-data; boundary=b",
+        "Content-Length": "1000",
+      },
+    });
+    upload.on("error", () => {});
+    upload.write("--b\r\n");
+    t.after(() => upload.destroy());
+    return once(upload, "response");
+  });
+  const compare = () =>
+    fetch(`${webUrl}/api/compare`, {
+      method: "POST",
+      headers: { "X-Real-IP": VISITOR_A },
+      body: imagePair(),
+    });
+  await new Promise((r) => setTimeout(r, 1_000));
+  assert.equal((await compare()).status, 429, "all three slots are held");
+
+  for (const [response] of await Promise.all(stalled)) assert.equal(response.statusCode, 408);
+  assert.equal((await compare()).status, 200);
 });
 
 test("a comparison is sent once when the worker drops it", TEST_OPTIONS, async (t) => {
