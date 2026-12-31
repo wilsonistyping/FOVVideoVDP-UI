@@ -1,8 +1,7 @@
 "use client";
 
 import { InfoTip } from "./InfoTip";
-import { jodTier, type JodTone } from "@/lib/jod";
-import type { CompareResult } from "@/lib/types";
+import { jodTier, referencePreferencePct, type JodTone } from "@/lib/jod";
 
 const SCALE_TICKS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -26,10 +25,10 @@ const JOD_LANDMARKS = [
  * Always rendered, with an empty scale before the first comparison, so the
  * image below stays put when a score arrives or is cleared.
  */
-export function JodReadout({ result }: { result: CompareResult | null }) {
-  const scorePct = result ? Math.max(0, Math.min(100, result.jod * 10)) : 0;
-  const tier = result ? jodTier(result.jod) : null;
-  const refPct = result?.refPreferencePct ?? 50;
+export function JodReadout({ jod }: { jod: number | null }) {
+  const scorePct = Math.max(0, Math.min(100, (jod ?? 0) * 10));
+  const tier = jod === null ? null : jodTier(jod);
+  const refPct = jod === null ? 50 : referencePreferencePct(jod);
 
   return (
     <section
@@ -37,17 +36,17 @@ export function JodReadout({ result }: { result: CompareResult | null }) {
       className="rounded-md bg-zinc-950 border border-zinc-800/90 shrink-0 grid grid-cols-1 xl:grid-cols-2 divide-y xl:divide-y-0 xl:divide-x divide-zinc-800/90"
     >
       <p role="status" className="sr-only">
-        {result && tier
-          ? `Score ${result.jod.toFixed(2)} out of 10, ${tier.label}. ${refPct.toFixed(0)}% of viewers would prefer the reference.`
+        {jod !== null && tier
+          ? `Score ${jod.toFixed(2)} out of 10, ${tier.label}. ${refPct.toFixed(0)}% of viewers would prefer the reference.`
           : ""}
       </p>
 
       <div className="px-3 py-2 flex items-center gap-4">
         <div className="w-[136px] shrink-0">
           <div className="h-6 flex items-center gap-1.5">
-            {result && (
+            {jod !== null && (
               <span className="text-xl font-semibold tabular-nums text-zinc-100 leading-none">
-                {result.jod.toFixed(2)}
+                {jod.toFixed(2)}
               </span>
             )}
             <span className="text-xs text-zinc-400">JOD</span>
@@ -84,7 +83,7 @@ export function JodReadout({ result }: { result: CompareResult | null }) {
 
         <div aria-hidden="true" className="flex-1 min-w-0 px-1.5 pt-1">
           <div className="relative h-2 rounded-full bg-zinc-800">
-            {result && (
+            {jod !== null && (
               <>
                 <div
                   className="h-full rounded-full bg-amber-400"
@@ -126,7 +125,7 @@ export function JodReadout({ result }: { result: CompareResult | null }) {
         <div className="h-5 flex items-center justify-between gap-1.5 text-xs">
           <PreferenceShare
             label="Reference (A)"
-            pct={result ? refPct : null}
+            pct={jod !== null ? refPct : null}
           />
           <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-400">
             Viewer preference
@@ -141,13 +140,13 @@ export function JodReadout({ result }: { result: CompareResult | null }) {
           </span>
           <PreferenceShare
             label="Test (B)"
-            pct={result ? 100 - refPct : null}
+            pct={jod !== null ? 100 - refPct : null}
             alignRight
           />
         </div>
         <div aria-hidden="true" className="relative h-2">
           <div className="h-full rounded-full bg-zinc-700 overflow-hidden">
-            {result && (
+            {jod !== null && (
               <div
                 className="h-full bg-amber-400"
                 style={{ width: `${refPct}%` }}

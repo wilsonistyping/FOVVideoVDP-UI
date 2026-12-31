@@ -44,13 +44,42 @@ export interface DifferenceMap {
   exponent: number;
 }
 
+/** Where someone looks, as fractions of the image from the top left. */
+export interface GazePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * The pair scored at a few fixed angles from the gaze. `lib/gaze.ts` blends these
+ * into the map and score for any gaze point.
+ */
+export interface GazePass {
+  /** One per level, packed like `DifferenceMap` with a shared peak. */
+  mapUrls: string[];
+  peak: number;
+  exponent: number;
+  /** Degrees from the gaze at the last level. */
+  maxAngle: number;
+  /** Image width and height divided by the viewing distance. */
+  extent: [number, number];
+  /** Base64 of little-endian float32, [band, level, row, column]. */
+  table: string;
+  bands: number;
+  rows: number;
+  columns: number;
+  beta: number;
+  jodScale: number;
+  jodExponent: number;
+}
+
 export interface CompareResult {
   jod: number;
-  jodDrop: number;
-  refPreferencePct: number;
   width: number;
   height: number;
   map: DifferenceMap;
+  /** Present when the run asked for it. */
+  gaze: GazePass | null;
   device: string;
   elapsedMs: number;
 }

@@ -2,14 +2,18 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { GripVertical, Layers, Loader2 } from "lucide-react";
-import { HeatmapCanvas, useDecodedMap } from "./HeatmapCanvas";
+import { clampShare, GazeRing } from "./GazeRing";
+import { HeatmapCanvas, useDecodedMap, useGazeMap } from "./HeatmapCanvas";
 import { HeatmapScale } from "./HeatmapScale";
 import { InfoTip } from "./InfoTip";
 import { IntervalSlider } from "./IntervalSlider";
+import { SegmentedControl } from "./SegmentedControl";
+import { shareOfWidth } from "@/lib/gaze";
 import { jodAt } from "@/lib/heatmap";
 import type {
   CompareResult,
   CompareStage,
+  GazePoint,
   HeatmapMode,
   MediaAsset,
 } from "@/lib/types";
@@ -21,6 +25,11 @@ interface ComparisonViewerProps {
   test: MediaAsset | null;
   result: CompareResult | null;
   heatmapMode: HeatmapMode;
+  /** Null while the score covers looking everywhere. */
+  gaze: GazePoint | null;
+  gazeJod: number | null;
+  onGazeToggle: (on: boolean) => void;
+  onGazeMove: (gaze: GazePoint) => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   onLoadSample: () => void;
@@ -29,6 +38,10 @@ interface ComparisonViewerProps {
   compareStage: CompareStage | null;
   elapsedMs: number;
 }
+
+// The sharpest part of vision spans about this many degrees.
+const RING_DEGREES = 2;
+const DEFAULT_RING_SHARE = 0.08;
 
 const SLIDER_LABELS = [0, 25, 50, 75, 100];
 
@@ -93,6 +106,10 @@ function ImageTag({
   );
 }
 
+function withScore(label: string, jod: number | null | undefined) {
+  return jod == null ? label : `${label} ${jod.toFixed(2)}`;
+}
+
 function clampPct(value: number) {
   return Math.max(0, Math.min(100, value));
 }
@@ -102,6 +119,10 @@ export function ComparisonViewer({
   test,
   result,
   heatmapMode,
+  gaze,
+  gazeJod,
+  onGazeToggle,
+  onGazeMove,
   viewMode,
   onViewModeChange,
   onLoadSample,
@@ -118,20 +139,57 @@ export function ComparisonViewer({
   );
   const draggingRef = useRef(false);
 
-  const map = useDecodedMap(result?.map ?? null, test?.objectUrl ?? null);
-
   const hasBoth = Boolean(reference && test);
   const hasAny = Boolean(reference || test);
 
+  // Also called from the divider handle, so measure the frame rather than the target.
   function moveSplit(event: React.PointerEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
+    const frame = event.currentTarget.closest("[data-frame]");
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
     if (rect.width === 0) return;
     const raw = ((event.clientX - rect.left) / rect.width) * 100;
     setSplitPct(Math.round(clampPct(raw) / 5) * 5);
   }
 
-  function handlePanePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+  function moveGaze(event: React.PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    onGazeMove({
+      x: clampShare((event.clientX - rect.left) / rect.width),
+      y: clampShare((event.clientY - rect.top) / rect.height),
+    });
+  }
+
+  /** Press and drag that keeps following the pointer outside the element. */
+  function dragHandlers(
+    onDrag: (event: React.PointerEvent<HTMLDivElement>) => void,
+  ) {
+    return {
+      onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        draggingRef.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onDrag(event);
+      },
+      onPointerMove: (event: React.PointerEvent<HTMLDivElement>) => {
+        // Keeps a drag on the divider handle from also moving the gaze.
+        event.stopPropagation();
+        if (draggingRef.current) onDrag(event);
+        handlePanePointerMove(event);
+      },
+      onLostPointerCapture: () => {
+        draggingRef.current = false;
+      },
+      onPointerLeave: () => setHoverPos(null),
+    };
+  }
+
+  function handlePanePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const frame = event.currentTarget.closest("[data-frame]");
+    if (!frame) return;
+    const rect = frame.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
     setHoverPos({
       xPct: clampPct(((event.clientX - rect.left) / rect.width) * 100),
@@ -150,14 +208,39 @@ export function ComparisonViewer({
     tabs.find((t) => t.id === viewMode && !t.disabled)?.id ??
     (reference ? "reference" : "test");
 
-  const heatmapAvailable = Boolean(map) && activeMode !== "reference";
+  const heatmapAvailable = Boolean(result) && activeMode !== "reference";
   const heatmapVisible =
     heatmapAvailable && showHeatmap && heatmapOpacity > 0;
+  const baseMap = useDecodedMap(result?.map ?? null, test?.objectUrl ?? null);
+  const gazeMap = useGazeMap(
+    baseMap,
+    gaze && result ? result.gaze : null,
+    heatmapVisible ? gaze : null,
+  );
+  const map = gaze ? gazeMap : baseMap;
+  const ring = gaze && (
+    <GazeRing
+      gaze={gaze}
+      widthShare={
+        result?.gaze
+          ? shareOfWidth(result.gaze, RING_DEGREES)
+          : DEFAULT_RING_SHARE
+      }
+      onChange={onGazeMove}
+    />
+  );
   const hoverJod =
     map && hoverPos && heatmapVisible
       ? jodAt(map, hoverPos.xPct / 100, hoverPos.yPct / 100)
       : null;
   const testTag = heatmapVisible ? "Test (B) + heatmap" : "Test (B)";
+
+  const paneHandlers = gaze
+    ? dragHandlers(moveGaze)
+    : {
+        onPointerMove: handlePanePointerMove,
+        onPointerLeave: () => setHoverPos(null),
+      };
 
   // The heatmap is a layer on Test (B), so every view draws the two together.
   const testImage = test && (
@@ -215,6 +298,37 @@ export function ComparisonViewer({
           })}
         </div>
 
+        <div className="flex items-center gap-2 text-xs text-zinc-400">
+          Gaze
+          <SegmentedControl
+            label="Gaze"
+            options={[
+              { id: "everywhere", label: withScore("Everywhere", result?.jod) },
+              { id: "point", label: withScore("One point", gazeJod) },
+            ]}
+            value={gaze ? "point" : "everywhere"}
+            onChange={(id) => onGazeToggle(id === "point")}
+            disabled={!hasBoth || isRunning}
+            className="inline-flex bg-zinc-950"
+            optionClassName="px-2.5 py-1 tabular-nums"
+          />
+          <InfoTip label="About gaze">
+            <p>
+              <strong className="font-medium text-zinc-100">Everywhere</strong>{" "}
+              scores every spot as if someone looks straight at it.
+            </p>
+            <p>
+              <strong className="font-medium text-zinc-100">One point</strong>{" "}
+              scores the image for someone looking at the ring. Vision gets less
+              sharp away from it, so flaws there count less.
+            </p>
+            <p>
+              The ring is 2° wide, about the area seen sharply. Drag it or use
+              the arrow keys.
+            </p>
+          </InfoTip>
+        </div>
+
         {/* Hidden rather than removed outside Wipe, so the image never moves. */}
         <IntervalSlider
           inline
@@ -260,20 +374,9 @@ export function ComparisonViewer({
           )
         ) : activeMode === "wipe" ? (
           <div
-            onPointerDown={(e) => {
-              draggingRef.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              moveSplit(e);
-            }}
-            onPointerMove={(e) => {
-              if (draggingRef.current) moveSplit(e);
-              handlePanePointerMove(e);
-            }}
-            onPointerLeave={() => setHoverPos(null)}
-            onLostPointerCapture={() => {
-              draggingRef.current = false;
-            }}
-            className={`${FRAME_CLASS} cursor-ew-resize touch-pan-y`}
+            data-frame
+            {...dragHandlers(gaze ? moveGaze : moveSplit)}
+            className={`${FRAME_CLASS} ${gaze ? "cursor-crosshair touch-none" : "cursor-ew-resize touch-pan-y"}`}
           >
             {testImage}
             <div
@@ -293,14 +396,18 @@ export function ComparisonViewer({
 
             <div
               aria-hidden="true"
-              className="absolute top-0 bottom-0 w-px bg-amber-400 pointer-events-none z-10"
+              className="absolute top-0 bottom-0 w-px bg-amber-400 pointer-events-none z-20"
               style={{ left: `${splitPct}%` }}
             >
-              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-8 rounded bg-zinc-950/90 border border-amber-400/80 flex items-center justify-center text-amber-400">
+              <div
+                {...dragHandlers(moveSplit)}
+                className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-8 rounded bg-zinc-950/90 border border-amber-400/80 flex items-center justify-center text-amber-400 pointer-events-auto cursor-ew-resize touch-none"
+              >
                 <GripVertical className="w-3 h-3" />
               </div>
             </div>
 
+            {ring}
             {splitPct > 0 && <ImageTag>Reference (A)</ImageTag>}
             {splitPct < 100 && <ImageTag side="right">{testTag}</ImageTag>}
           </div>
@@ -312,12 +419,13 @@ export function ComparisonViewer({
             ].map(({ image, tag }, index) => (
               <div
                 key={index}
-                onPointerMove={handlePanePointerMove}
-                onPointerLeave={() => setHoverPos(null)}
-                className={`${FRAME_CLASS} cursor-crosshair`}
+                data-frame
+                {...paneHandlers}
+                className={`${FRAME_CLASS} cursor-crosshair ${gaze ? "touch-none" : ""}`}
               >
                 {image}
-                {hoverPos && <SyncCrosshair {...hoverPos} />}
+                {hoverPos && !gaze && <SyncCrosshair {...hoverPos} />}
+                {ring}
                 {isRunning && <ScanOverlay />}
                 <ImageTag>{tag}</ImageTag>
               </div>
@@ -325,11 +433,12 @@ export function ComparisonViewer({
           </div>
         ) : (
           <div
-            onPointerMove={handlePanePointerMove}
-            onPointerLeave={() => setHoverPos(null)}
-            className={FRAME_CLASS}
+            data-frame
+            {...paneHandlers}
+            className={`${FRAME_CLASS} ${gaze ? "cursor-crosshair touch-none" : ""}`}
           >
             {activeMode === "reference" ? referenceImage : testImage}
+            {ring}
             {isRunning && <ScanOverlay />}
           </div>
         )}

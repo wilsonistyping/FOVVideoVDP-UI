@@ -130,7 +130,7 @@ export async function POST(request: Request) {
 
   const displayName = String(incoming.get("display_name") ?? "standard_4k");
   // The worker checks these and explains any value it refuses.
-  const viewing = ["distance_m", "fit_screen"].flatMap((name) => {
+  const viewing = ["distance_m", "fit_screen", "gaze"].flatMap((name) => {
     const value = incoming.get(name);
     return typeof value === "string" ? [[name, value] as const] : [];
   });

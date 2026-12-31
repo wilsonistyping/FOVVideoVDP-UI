@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { decodeMap, paintMap, type DecodedMap } from "@/lib/heatmap";
-import type { DifferenceMap, HeatmapMode } from "@/lib/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { blendMaps } from "@/lib/gaze";
+import {
+  decodeGazeMaps,
+  decodeMap,
+  paintMap,
+  type DecodedMap,
+} from "@/lib/heatmap";
+import type {
+  DifferenceMap,
+  GazePass,
+  GazePoint,
+  HeatmapMode,
+} from "@/lib/types";
 
 /** Decodes a result's map once, so color changes and hovering need no server. */
 export function useDecodedMap(
@@ -27,6 +38,44 @@ export function useDecodedMap(
   }, [source, testUrl]);
 
   return decoded?.source === source ? decoded : null;
+}
+
+/** The map as seen from `gaze`, mixed in the browser. Null inputs cost nothing. */
+export function useGazeMap(
+  base: DecodedMap | null,
+  pass: GazePass | null,
+  gaze: GazePoint | null,
+): DecodedMap | null {
+  const [decoded, setDecoded] = useState<{
+    pass: GazePass;
+    maps: Uint8Array[];
+  } | null>(null);
+  const width = base?.width;
+  const height = base?.height;
+
+  useEffect(() => {
+    if (!pass || !width || !height) return;
+    let cancelled = false;
+    decodeGazeMaps(pass, width, height)
+      .then((maps) => {
+        if (!cancelled) setDecoded({ pass, maps });
+      })
+      .catch((err) => {
+        if (!cancelled) console.error("Could not decode the gaze maps", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pass, width, height]);
+
+  return useMemo(() => {
+    if (!base || !pass || !gaze || decoded?.pass !== pass) return null;
+    return {
+      ...base,
+      scale: pass,
+      levels: blendMaps(pass, decoded.maps, gaze, base.width, base.height),
+    };
+  }, [base, pass, gaze, decoded]);
 }
 
 export function HeatmapCanvas({

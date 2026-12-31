@@ -77,6 +77,7 @@ async def compare_endpoint(
     display_name: Annotated[str, Form()] = "standard_4k",
     distance_m: Annotated[float | None, Form()] = None,
     fit_screen: Annotated[bool, Form()] = False,
+    gaze: Annotated[bool, Form()] = False,
     x_worker_token: Annotated[str | None, Header()] = None,
 ) -> dict:
     _check_shared_secret(x_worker_token)
@@ -89,6 +90,7 @@ async def compare_endpoint(
             reference_bytes=ref_bytes,
             test_bytes=test_bytes,
             setup=Setup(display_name, distance_m, fit_screen),
+            with_gaze=gaze,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
