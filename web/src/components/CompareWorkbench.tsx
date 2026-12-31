@@ -711,7 +711,7 @@ export function CompareWorkbench() {
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col gap-3">
-          <JodReadout jod={gazeJod ?? result?.jod ?? null} />
+          <JodReadout jod={result?.jod ?? null} foveatedJod={gazeJod} />
 
           <ComparisonViewer
             reference={reference}
@@ -719,7 +719,6 @@ export function CompareWorkbench() {
             result={result}
             heatmapMode={heatmapMode}
             gaze={gazeOn ? gazePoint : null}
-            gazeJod={gazeJod}
             onGazeToggle={handleGazeChange}
             onGazeMove={setGazePoint}
             viewMode={viewMode}
