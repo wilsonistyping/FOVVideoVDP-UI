@@ -2,9 +2,11 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { GripVertical, Layers, Loader2 } from "lucide-react";
+import { HeatmapCanvas, useDecodedMap } from "./HeatmapCanvas";
 import { HeatmapScale } from "./HeatmapScale";
 import { InfoTip } from "./InfoTip";
 import { IntervalSlider } from "./IntervalSlider";
+import { jodAt } from "@/lib/heatmap";
 import type {
   CompareResult,
   CompareStage,
@@ -116,6 +118,8 @@ export function ComparisonViewer({
   );
   const draggingRef = useRef(false);
 
+  const map = useDecodedMap(result?.map ?? null, test?.objectUrl ?? null);
+
   const hasBoth = Boolean(reference && test);
   const hasAny = Boolean(reference || test);
 
@@ -146,9 +150,13 @@ export function ComparisonViewer({
     tabs.find((t) => t.id === viewMode && !t.disabled)?.id ??
     (reference ? "reference" : "test");
 
-  const heatmapAvailable = Boolean(result) && activeMode !== "reference";
+  const heatmapAvailable = Boolean(map) && activeMode !== "reference";
   const heatmapVisible =
     heatmapAvailable && showHeatmap && heatmapOpacity > 0;
+  const hoverJod =
+    map && hoverPos && heatmapVisible
+      ? jodAt(map, hoverPos.xPct / 100, hoverPos.yPct / 100)
+      : null;
   const testTag = heatmapVisible ? "Test (B) + heatmap" : "Test (B)";
 
   // The heatmap is a layer on Test (B), so every view draws the two together.
@@ -161,15 +169,8 @@ export function ComparisonViewer({
         className={IMAGE_CLASS}
         draggable={false}
       />
-      {heatmapVisible && result && (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={result.heatmapDataUrl}
-          alt="Heatmap of visible differences from the reference"
-          style={{ opacity: heatmapOpacity / 100 }}
-          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-          draggable={false}
-        />
+      {heatmapVisible && map && (
+        <HeatmapCanvas map={map} mode={heatmapMode} opacity={heatmapOpacity} />
       )}
     </>
   );
@@ -266,7 +267,9 @@ export function ComparisonViewer({
             }}
             onPointerMove={(e) => {
               if (draggingRef.current) moveSplit(e);
+              handlePanePointerMove(e);
             }}
+            onPointerLeave={() => setHoverPos(null)}
             onLostPointerCapture={() => {
               draggingRef.current = false;
             }}
@@ -321,7 +324,11 @@ export function ComparisonViewer({
             ))}
           </div>
         ) : (
-          <div className={FRAME_CLASS}>
+          <div
+            onPointerMove={handlePanePointerMove}
+            onPointerLeave={() => setHoverPos(null)}
+            className={FRAME_CLASS}
+          >
             {activeMode === "reference" ? referenceImage : testImage}
             {isRunning && <ScanOverlay />}
           </div>
@@ -381,14 +388,22 @@ export function ComparisonViewer({
               Colors each spot on Test (B) by how much it visibly differs from
               the same spot on Reference (A).
             </p>
-            <HeatmapScale mode={result?.heatmapMode ?? heatmapMode} />
+            <p>
+              Point at the image to read the difference there, in JOD. The
+              colors stop changing at 1.
+            </p>
+            <HeatmapScale mode={heatmapMode} />
           </InfoTip>
         </div>
 
-        <HeatmapScale
-          mode={result?.heatmapMode ?? heatmapMode}
-          className={`w-[260px] ${heatmapVisible ? "" : "opacity-40"}`}
-        />
+        <div
+          className={`flex items-center gap-2.5 text-[11px] ${heatmapVisible ? "" : "opacity-40"}`}
+        >
+          <HeatmapScale mode={heatmapMode} jod={hoverJod} className="w-[230px]" />
+          <span className="w-14 tabular-nums text-zinc-200">
+            {hoverJod !== null && `${hoverJod.toFixed(2)} JOD`}
+          </span>
+        </div>
 
         <IntervalSlider
           inline

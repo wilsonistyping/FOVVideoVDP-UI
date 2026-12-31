@@ -23,6 +23,7 @@ image = (
         "matplotlib>=3.9.0",
     )
     .add_local_file("engine.py", remote_path="/root/engine.py")
+    .add_local_file("metric.py", remote_path="/root/metric.py")
     .add_local_file("app.py", remote_path="/root/app.py")
 )
 

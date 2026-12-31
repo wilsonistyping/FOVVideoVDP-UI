@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import asdict
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from engine import DISPLAY_PRESETS, active_device, compare_images
+from metric import Setup
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB per image
 ALLOWED_CONTENT_TYPES = {
@@ -74,7 +75,8 @@ async def compare_endpoint(
     reference: Annotated[UploadFile, File(...)],
     test: Annotated[UploadFile, File(...)],
     display_name: Annotated[str, Form()] = "standard_4k",
-    heatmap: Annotated[Literal["threshold", "supra-threshold"], Form()] = "threshold",
+    distance_m: Annotated[float | None, Form()] = None,
+    fit_screen: Annotated[bool, Form()] = False,
     x_worker_token: Annotated[str | None, Header()] = None,
 ) -> dict:
     _check_shared_secret(x_worker_token)
@@ -86,8 +88,7 @@ async def compare_endpoint(
         return compare_images(
             reference_bytes=ref_bytes,
             test_bytes=test_bytes,
-            display_name=display_name,
-            heatmap=heatmap,
+            setup=Setup(display_name, distance_m, fit_screen),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

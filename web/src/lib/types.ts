@@ -14,6 +14,15 @@ export interface DisplayPreset {
   label: string;
   category: DisplayCategory;
   spec: string;
+  /** Eye to screen, or null for headsets, where lenses fix it. */
+  distanceM: number | null;
+}
+
+/** How the image is shown. A null distance means the preset's own. */
+export interface ViewingSetup {
+  displayName: string;
+  distanceM: number | null;
+  fitScreen: boolean;
 }
 
 export interface MediaAsset {
@@ -23,15 +32,25 @@ export interface MediaAsset {
   height: number;
 }
 
+/**
+ * Local difference per pixel in JOD, as an 8-bit gray image where
+ * JOD = peak * (level / 255) ** (1 / exponent).
+ */
+export interface DifferenceMap {
+  dataUrl: string;
+  width: number;
+  height: number;
+  peak: number;
+  exponent: number;
+}
+
 export interface CompareResult {
   jod: number;
   jodDrop: number;
   refPreferencePct: number;
   width: number;
   height: number;
-  displayName: string;
-  heatmapMode: HeatmapMode;
-  heatmapDataUrl: string;
+  map: DifferenceMap;
   device: string;
   elapsedMs: number;
 }

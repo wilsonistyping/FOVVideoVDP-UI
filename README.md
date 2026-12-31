@@ -9,7 +9,7 @@ Compare a reference image against a compressed or edited copy to map which diffe
 ## Stack
 
 - **Web**: Next.js 16 App Router, React 19, TypeScript and Tailwind CSS 4. Generates JPEG/WebP, grain, blur and scale variants on Canvas, caching the decoded reference and dropping stale previews during fast drags. Opens on a 5%-step wipe between the two images, with the heatmap as an adjustable layer on the test image, side-by-side panes with synchronized crosshairs and interval sliders whose ticks inset to align with the thumb at both ends.
-- **Worker**: Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, returning threshold or supra-threshold heatmaps and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate.
+- **Worker**: Python 3.12, FastAPI, Pillow, NumPy and PyTorch with [FovVideoVDP](https://github.com/gfxdisp/FovVideoVDP) (`pyfvvdp`). Evaluates matching still images up to 4096 px per side across nine desktop, mobile and VR display presets, viewing distances from 0.1 to 10 m and two image sizes, returning a per-pixel difference map and a Just-Objectionable-Difference score paired with a modeled A/B preference estimate. The browser colors the map and keeps recent scores, so switching heatmap modes or going back to an earlier setup needs no new run.
 
 ## Local development
 
@@ -48,6 +48,8 @@ Railway runs two services from this repository in the same project.
 `/api/compare` retries failed connections for up to 60 seconds while the idle worker wakes, streaming waking and scoring stages to the UI so runs can be canceled. Keep one web replica because rate limits (30 requests per IP per hour, 300 per 24 hours) use in-memory counters.
 
 Railway uses `X-Real-IP`. Before deploying on Cloud Run, verify that the last `X-Forwarded-For` entry at the web service is the visitor address. An extra proxy can put its own address there and make visitors share a limit.
+
+Run `python scripts/check_metric.py` in `worker/` to compare the worker's scoring with `pyfvvdp`'s own.
 
 Run `npm run build && npm test` in `web/` to check both header formats against a local worker stub.
 

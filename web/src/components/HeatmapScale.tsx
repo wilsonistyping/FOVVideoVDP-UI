@@ -19,9 +19,12 @@ const SCALES: Record<
 
 export function HeatmapScale({
   mode,
+  jod = null,
   className = "",
 }: {
   mode: HeatmapMode;
+  /** Local difference to point at. The colors end at 1 JOD. */
+  jod?: number | null;
   className?: string;
 }) {
   const scale = SCALES[mode];
@@ -32,9 +35,16 @@ export function HeatmapScale({
       <span>{scale.low}</span>
       <span
         aria-hidden="true"
-        className="flex-1 h-2 rounded-sm"
+        className="relative flex-1 h-2 rounded-sm"
         style={{ background: scale.gradient }}
-      />
+      >
+        {jod !== null && (
+          <span
+            className="absolute -inset-y-1 w-1 -translate-x-1/2 rounded-[1px] bg-zinc-100 border border-zinc-950"
+            style={{ left: `${Math.min(1, jod) * 100}%` }}
+          />
+        )}
+      </span>
       <span>{scale.high}</span>
     </div>
   );
