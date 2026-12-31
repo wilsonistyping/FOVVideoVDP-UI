@@ -15,6 +15,8 @@ from PIL import Image, ImageOps
 from metric import GAZE_BLEND_EXPONENT, GazePass, Setup, score_pair
 
 MAX_IMAGE_SIDE = 4096
+# Pillow otherwise detects the format itself and opens far more than the app accepts.
+IMAGE_FORMATS = ("PNG", "JPEG", "WEBP", "BMP", "TIFF")
 MIN_DISTANCE_M = 0.1
 MAX_DISTANCE_M = 10.0
 # Map pixels are stored as round(255 * (value / peak) ** MAP_EXPONENT), which keeps
@@ -51,13 +53,15 @@ def active_device() -> str:
 
 def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
     try:
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            img = ImageOps.exif_transpose(img).convert("RGB")
+        with Image.open(io.BytesIO(raw_bytes), formats=IMAGE_FORMATS) as img:
+            # Opening reads only the header. Check the size before decoding, because a
+            # file of a few KB can hold gigabytes of pixels.
             width, height = img.size
             if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE:
                 raise ValueError(
                     f"{label} image is {width}x{height}. Maximum supported size is {MAX_IMAGE_SIDE}px per side."
                 )
+            img = ImageOps.exif_transpose(img).convert("RGB")
             return np.asarray(img, dtype=np.uint8)
     except ValueError:
         raise
