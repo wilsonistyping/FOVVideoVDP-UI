@@ -4,15 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeftRight,
-  HelpCircle,
   Loader2,
   Play,
-  Sparkles,
 } from "lucide-react";
 import { ComparisonViewer, type ViewMode } from "./ComparisonViewer";
 import { DegradeControls } from "./DegradeControls";
 import { DisplayPresetPicker } from "./DisplayPresetPicker";
-import { GuideDrawer, type GuideSection } from "./GuideDrawer";
+import { HeatmapScale } from "./HeatmapScale";
+import { InfoTip } from "./InfoTip";
 import { JodReadout } from "./JodReadout";
 import { MediaDropzone } from "./MediaDropzone";
 import {
@@ -84,20 +83,13 @@ export function CompareWorkbench() {
   const [testDragging, setTestDragging] = useState(false);
   const [displayName, setDisplayName] = useState("standard_4k");
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("threshold");
-  const [viewMode, setViewMode] = useState<ViewMode>("side-by-side");
+  const [viewMode, setViewMode] = useState<ViewMode>("wipe");
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [isLoadingSample, setIsLoadingSample] = useState(true);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [guideSection, setGuideSection] = useState<GuideSection>("workflow");
-
-  function openGuide(section: GuideSection = "workflow") {
-    setGuideSection(section);
-    setGuideOpen(true);
-  }
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const compareAbortRef = useRef<AbortController | null>(null);
@@ -129,7 +121,6 @@ export function CompareWorkbench() {
         }
         objectUrlsRef.current.add(refAsset.objectUrl);
         setReference(refAsset);
-        setViewMode("side-by-side");
       })
       .catch((err) => {
         if (cancelled) return;
@@ -238,8 +229,6 @@ export function CompareWorkbench() {
     try {
       const asset = await loadAssetFromFile(file);
       replaceSlot(reference, asset, setReference);
-      if (test || testSource === "degrade") setViewMode("side-by-side");
-      else setViewMode("reference");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
     }
@@ -257,8 +246,6 @@ export function CompareWorkbench() {
       const asset = await loadAssetFromFile(file);
       setTestSource("upload");
       replaceSlot(test, asset, setTest);
-      if (reference) setViewMode("side-by-side");
-      else setViewMode("test");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load image.");
     }
@@ -270,8 +257,6 @@ export function CompareWorkbench() {
     setTestSource(next);
     if (next === "upload") {
       replaceSlot(test, null, setTest);
-    } else if (reference) {
-      setViewMode("side-by-side");
     }
   }
 
@@ -295,7 +280,6 @@ export function CompareWorkbench() {
       setTestSource("degrade");
       setDegradation(DEFAULT_DEGRADATION);
       replaceSlot(reference, refAsset, setReference);
-      setViewMode("side-by-side");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load sample image.",
@@ -355,7 +339,6 @@ export function CompareWorkbench() {
           );
         }
         setResult(payload as CompareResult);
-        setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
         return;
       }
 
@@ -406,7 +389,6 @@ export function CompareWorkbench() {
       }
 
       setResult(completed);
-      setViewMode((prev) => (prev === "heatmap" ? "heatmap" : "side-by-side"));
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -435,31 +417,12 @@ export function CompareWorkbench() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={isLoadingSample || isRunning}
-            onClick={handleLoadSample}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors disabled:opacity-50"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            {isLoadingSample ? "Loading…" : "Load sample"}
-          </button>
-
-          <button
-            type="button"
             disabled={(!reference && !test) || isRunning}
             onClick={handleSwap}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors disabled:opacity-40"
           >
             <ArrowLeftRight className="w-3.5 h-3.5 text-zinc-400" />
             Swap
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openGuide("workflow")}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 transition-colors"
-          >
-            <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
-            Guide
           </button>
         </div>
       </header>
@@ -558,8 +521,8 @@ export function CompareWorkbench() {
                         <div className="text-xs text-zinc-200 truncate">
                           {summarizeDegradation(degradation)}
                         </div>
-                        <div className="text-[11px] font-mono tabular-nums text-zinc-500">
-                          {(test.file.size / 1024).toFixed(0)} KB · {test.width}×
+                        <div className="text-[11px] tabular-nums text-zinc-500">
+                          {(test.file.size / 1024).toFixed(0)} KB, {test.width}×
                           {test.height}
                         </div>
                       </div>
@@ -583,21 +546,30 @@ export function CompareWorkbench() {
                   setDisplayName(id);
                   setResult(null);
                 }}
-                onHelp={() => openGuide("display")}
                 disabled={isRunning}
               />
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs text-zinc-400">Heatmap</span>
-                  <button
-                    type="button"
-                    aria-label="About Threshold and Supra-threshold heatmaps"
-                    onClick={() => openGuide("heatmap")}
-                    className="text-zinc-500 hover:text-zinc-200 transition-colors"
-                  >
-                    <HelpCircle className="w-3.5 h-3.5" />
-                  </button>
+                  <InfoTip label="About heatmap modes">
+                    <p>
+                      <strong className="font-medium text-zinc-100">
+                        Threshold
+                      </strong>{" "}
+                      shows the chance, 0% to 100%, that a viewer notices a
+                      difference at each spot. Best for subtle flaws.
+                    </p>
+                    <HeatmapScale mode="threshold" />
+                    <p>
+                      <strong className="font-medium text-zinc-100">
+                        Supra-threshold
+                      </strong>{" "}
+                      shows how strong the difference is. Best when Threshold is
+                      red almost everywhere.
+                    </p>
+                    <HeatmapScale mode="supra-threshold" />
+                  </InfoTip>
                 </div>
                 <div
                   role="radiogroup"
@@ -679,17 +651,13 @@ export function CompareWorkbench() {
         </aside>
 
         <div className="flex-1 min-w-0 flex flex-col gap-3">
-          {result && (
-            <JodReadout
-              result={result}
-              onOpenGuide={() => openGuide("jod")}
-            />
-          )}
+          <JodReadout result={result} />
 
           <ComparisonViewer
             reference={reference}
             test={test}
             result={result}
+            heatmapMode={heatmapMode}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             onLoadSample={handleLoadSample}
@@ -700,12 +668,6 @@ export function CompareWorkbench() {
           />
         </div>
       </main>
-
-      <GuideDrawer
-        open={guideOpen}
-        initialSection={guideSection}
-        onClose={() => setGuideOpen(false)}
-      />
     </div>
   );
 }

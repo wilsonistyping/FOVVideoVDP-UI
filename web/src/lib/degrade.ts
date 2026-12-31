@@ -40,7 +40,7 @@ export function summarizeDegradation(config: DegradationConfig): string {
   if (config.grain > 0) parts.push(`Grain ${config.grain}%`);
   if (config.blur > 0) parts.push(`Blur ${config.blur}px`);
   if (config.scale < 100) parts.push(`Scale ${config.scale}%`);
-  return parts.length > 0 ? parts.join(" · ") : "Unmodified copy";
+  return parts.length > 0 ? parts.join(", ") : "Unmodified copy";
 }
 
 export function checkWebpEncodingSupport(): boolean {

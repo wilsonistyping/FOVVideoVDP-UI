@@ -13,6 +13,8 @@ interface IntervalSliderProps {
   onChange: (value: number) => void;
   disabled?: boolean;
   className?: string;
+  /** Puts the label and value on the same line as the track. */
+  inline?: boolean;
 }
 
 export function IntervalSlider({
@@ -28,6 +30,7 @@ export function IntervalSlider({
   onChange,
   disabled = false,
   className = "min-w-[200px] flex-1 max-w-[300px]",
+  inline = false,
 }: IntervalSliderProps) {
   const ticks: number[] = [];
   for (let v = min; v <= max; v += step) {
@@ -39,12 +42,22 @@ export function IntervalSlider({
   const renderTick = formatTick ?? formatValue;
 
   return (
-    <div className={`flex flex-col gap-0.5 ${className}`}>
-      <div className="flex items-center justify-between text-xs">
-        <label htmlFor={id} className="text-zinc-400">
+    <div
+      className={`${
+        inline
+          ? "grid grid-cols-[auto_1fr_36px] items-start gap-x-2.5"
+          : "flex flex-col gap-0.5"
+      } ${disabled ? "opacity-45" : ""} ${className}`}
+    >
+      <div
+        className={
+          inline ? "contents text-xs" : "flex items-center justify-between text-xs"
+        }
+      >
+        <label htmlFor={id} className="text-zinc-400 leading-5">
           {label}
         </label>
-        <span className="font-mono tabular-nums text-zinc-200">
+        <span className={`tabular-nums text-zinc-200 leading-5 ${inline ? "order-last text-right" : ""}`}>
           {formatValue(value)}
         </span>
       </div>
@@ -96,7 +109,7 @@ export function IntervalSlider({
                   }
                 />
                 {isMajor && (
-                  <span className="mt-0.5 text-[10px] leading-none font-mono tabular-nums text-zinc-500">
+                  <span className="mt-0.5 text-[10px] leading-none tabular-nums text-zinc-500">
                     {renderTick(tick)}
                   </span>
                 )}

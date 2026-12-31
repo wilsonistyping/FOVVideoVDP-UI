@@ -5,17 +5,16 @@ import {
   Check,
   ChevronDown,
   Glasses,
-  HelpCircle,
   Monitor,
   Smartphone,
 } from "lucide-react";
+import { InfoTip } from "./InfoTip";
 import { DISPLAY_PRESETS } from "@/lib/presets";
 import type { DisplayCategory, DisplayPreset } from "@/lib/types";
 
 interface DisplayPresetPickerProps {
   value: string;
   onChange: (presetId: string) => void;
-  onHelp?: () => void;
   disabled?: boolean;
 }
 
@@ -30,7 +29,6 @@ function CategoryIcon({ category }: { category: DisplayCategory }) {
 export function DisplayPresetPicker({
   value,
   onChange,
-  onHelp,
   disabled = false,
 }: DisplayPresetPickerProps) {
   const [open, setOpen] = useState(false);
@@ -67,16 +65,16 @@ export function DisplayPresetPicker({
     <div ref={containerRef} className="relative">
       <div className="flex items-center justify-between mb-1">
         <span className="text-xs text-zinc-400">Display</span>
-        {onHelp && (
-          <button
-            type="button"
-            aria-label="About display presets"
-            onClick={onHelp}
-            className="text-zinc-500 hover:text-zinc-200 transition-colors"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-          </button>
-        )}
+        <InfoTip label="About display presets">
+          <p>
+            Sets the screen size, brightness and viewing distance the score is
+            calculated for.
+          </p>
+          <p>
+            The same flaw is easier to see on a VR headset than on a phone,
+            because each pixel covers more of your vision.
+          </p>
+        </InfoTip>
       </div>
       <button
         type="button"
@@ -92,7 +90,7 @@ export function DisplayPresetPicker({
             <div className="text-xs font-medium text-zinc-100 truncate">
               {selected.label}
             </div>
-            <div className="text-[11px] text-zinc-500 font-mono truncate">
+            <div className="text-[11px] text-zinc-500 truncate">
               {selected.spec}
             </div>
           </div>
@@ -142,7 +140,7 @@ export function DisplayPresetPicker({
                         <div className="text-xs font-medium truncate">
                           {preset.label}
                         </div>
-                        <div className="text-[11px] text-zinc-500 font-mono truncate">
+                        <div className="text-[11px] text-zinc-500 truncate">
                           {preset.spec}
                         </div>
                       </div>

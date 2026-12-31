@@ -35,7 +35,7 @@ export function MediaDropzone({
         <div className="flex items-center justify-between text-xs">
           <span className="text-zinc-300 font-medium">{label}</span>
           {asset && (
-            <span className="font-mono tabular-nums text-[11px] text-zinc-400">
+            <span className="tabular-nums text-[11px] text-zinc-400">
               {asset.width}×{asset.height}
             </span>
           )}
@@ -87,9 +87,9 @@ export function MediaDropzone({
               <div className="text-xs text-zinc-200 truncate">
                 {asset.file.name}
               </div>
-              <div className="text-[11px] font-mono tabular-nums text-zinc-500">
+              <div className="text-[11px] tabular-nums text-zinc-500">
                 {(asset.file.size / 1024).toFixed(0)} KB
-                {hideHeader ? ` · ${asset.width}×${asset.height}` : ""}
+                {hideHeader ? `, ${asset.width}×${asset.height}` : ""}
               </div>
             </div>
           </button>
@@ -129,8 +129,8 @@ export function MediaDropzone({
             <Upload className="w-3.5 h-3.5 text-zinc-400" />
             Choose image
           </span>
-          <span className="text-[11px] font-mono text-zinc-500">
-            PNG · JPG · WebP
+          <span className="text-[11px] text-zinc-500">
+            PNG, JPG, WebP
           </span>
         </button>
       )}
