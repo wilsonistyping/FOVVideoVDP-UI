@@ -23,6 +23,7 @@ import {
   summarizeDegradation,
   type DegradationConfig,
 } from "@/lib/degrade";
+import { BUILD_HEADER, BUILD_ID } from "@/lib/build";
 import { scoreAt, unpackGaze } from "@/lib/gaze";
 import type {
   CompareResult,
@@ -403,7 +404,10 @@ export function CompareWorkbench() {
       const response = await fetch("/api/compare", {
         method: "POST",
         body: formData,
-        headers: { Accept: "application/x-ndjson" },
+        headers: {
+          Accept: "application/x-ndjson",
+          [BUILD_HEADER]: BUILD_ID,
+        },
         signal: controller.signal,
       });
 

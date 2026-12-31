@@ -185,3 +185,17 @@ test("local mode has no hourly limit", TEST_OPTIONS, async (t) => {
     await app.assertAllowed({}, `comparison ${n}`);
   }
 });
+
+test("a page from an older deploy is told to reload", TEST_OPTIONS, async (t) => {
+  const worker = await startWorker(t);
+  const webUrl = await startWeb(t, worker.url, {});
+  const response = await fetch(`${webUrl}/api/compare`, {
+    method: "POST",
+    headers: { Accept: "application/x-ndjson", "X-Build-Id": "older" },
+    body: new FormData(),
+  });
+
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /Reload the page/);
+  assert.equal(worker.comparisons, 0);
+});
