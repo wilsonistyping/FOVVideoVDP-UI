@@ -27,6 +27,7 @@ async function startSlowWorker(t) {
   const server = createServer((request, response) => {
     request.resume();
     request.on("end", () => {
+      if (request.url !== "/compare") return response.end("{}");
       runs += 1;
       const result = {
         jod: 1 + runs / 100,

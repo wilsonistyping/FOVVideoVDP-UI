@@ -17,7 +17,6 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const WORKER_WAKE_TIMEOUT_MS = 60_000;
 const WORKER_RETRY_DELAY_MS = 500;
-const SCORING_CONFIRM_DELAY_MS = 1_200;
 
 function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -37,44 +36,26 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-// The hosted worker sleeps when idle and refuses connections until it has booted.
-// A busy worker accepts the connection and queues, so only failed requests retry.
-async function fetchWhenAwake(
-  url: string,
-  buildInit: () => RequestInit,
+// The hosted worker sleeps when idle and drops connections until it has booted, so
+// a health check does the retrying. Resending the comparison itself could score it
+// again and again, because a connection can also drop after the worker has it.
+async function wakeWorker(
+  workerUrl: string,
   signal?: AbortSignal,
   onStage?: (stage: "waking" | "scoring") => void,
-): Promise<Response> {
+): Promise<void> {
   const deadline = Date.now() + WORKER_WAKE_TIMEOUT_MS;
-  let wokeBefore = false;
 
   for (;;) {
-    if (signal?.aborted) {
-      throw signal.reason ?? new DOMException("Aborted", "AbortError");
-    }
-
-    // After a wake retry, a fetch that stays open past a brief window has connected
-    // to the now-awake worker and is waiting on scoring (or queued behind another job).
-    let scoringTimer: ReturnType<typeof setTimeout> | undefined;
-    if (wokeBefore && onStage) {
-      scoringTimer = setTimeout(() => {
-        onStage("scoring");
-      }, SCORING_CONFIRM_DELAY_MS);
-    }
-
     try {
-      return await fetch(url, { ...buildInit(), signal });
+      const health = await fetch(`${workerUrl}/health`, { cache: "no-store", signal });
+      await health.arrayBuffer();
+      onStage?.("scoring");
+      return;
     } catch (err) {
-      if (signal?.aborted) throw err;
-      if (Date.now() >= deadline) throw err;
-      if (!wokeBefore) {
-        wokeBefore = true;
-        onStage?.("waking");
-      }
-    } finally {
-      if (scoringTimer !== undefined) clearTimeout(scoringTimer);
+      if (signal?.aborted || Date.now() >= deadline) throw err;
+      onStage?.("waking");
     }
-
     await sleepAbortable(WORKER_RETRY_DELAY_MS, signal);
   }
 }
@@ -231,28 +212,26 @@ async function compare(
     headers["X-Worker-Token"] = process.env.WORKER_AUTH_TOKEN;
   }
 
-  function buildWorkerInit(): RequestInit {
+  function sendToWorker(): Promise<Response> {
     const outbound = new FormData();
     outbound.append("reference", reference, reference.name);
     outbound.append("test", test, test.name);
     outbound.append("display_name", displayName);
     for (const [name, value] of viewing) outbound.append(name, value);
-    return {
+    return fetch(`${workerUrl}/compare`, {
       method: "POST",
       body: outbound,
       headers,
       cache: "no-store",
-    };
+      signal: request.signal,
+    });
   }
 
   if (!wantsStream) {
     let workerResponse: Response;
     try {
-      workerResponse = await fetchWhenAwake(
-        `${workerUrl}/compare`,
-        buildWorkerInit,
-        request.signal,
-      );
+      await wakeWorker(workerUrl, request.signal);
+      workerResponse = await sendToWorker();
     } catch (err) {
       if (request.signal.aborted) {
         return new Response(null, { status: 499 });
@@ -301,12 +280,8 @@ async function compare(
       try {
         let workerResponse: Response;
         try {
-          workerResponse = await fetchWhenAwake(
-            `${workerUrl}/compare`,
-            buildWorkerInit,
-            request.signal,
-            emitStage,
-          );
+          await wakeWorker(workerUrl, request.signal, emitStage);
+          workerResponse = await sendToWorker();
         } catch (err) {
           if (!request.signal.aborted) {
             console.error(`Worker unreachable at ${workerUrl}`, err);

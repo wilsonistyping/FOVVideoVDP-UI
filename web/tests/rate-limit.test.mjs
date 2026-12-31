@@ -10,13 +10,20 @@ const VISITOR_A = "203.0.113.10";
 const VISITOR_B = "203.0.113.20";
 const TEST_OPTIONS = { timeout: 120_000 };
 
+function imagePair() {
+  const body = new FormData();
+  body.append("reference", new Blob(["a"], { type: "image/png" }), "a.png");
+  body.append("test", new Blob(["b"], { type: "image/png" }), "b.png");
+  return body;
+}
+
 /** Stands in for the scoring worker and counts the comparisons that reach it. */
 async function startWorker(t) {
   const worker = { url: "", comparisons: 0 };
   const server = createServer((request, response) => {
     request.resume();
     request.on("end", () => {
-      worker.comparisons += 1;
+      if (request.url === "/compare") worker.comparisons += 1;
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ jod: 10 }));
     });
@@ -36,13 +43,10 @@ async function startApp(t, platformEnv = {}) {
   const webUrl = await startWeb(t, worker.url, platformEnv);
 
   async function compare(headers) {
-    const body = new FormData();
-    body.append("reference", new Blob(["a"], { type: "image/png" }), "a.png");
-    body.append("test", new Blob(["b"], { type: "image/png" }), "b.png");
     const response = await fetch(`${webUrl}/api/compare`, {
       method: "POST",
       headers,
-      body,
+      body: imagePair(),
     });
     return { response, payload: await response.json() };
   }
@@ -156,7 +160,10 @@ test("running comparisons are capped and free their slot", TEST_OPTIONS, async (
   const held = [];
   const server = createServer((request, response) => {
     request.resume();
-    request.on("end", () => held.push(response));
+    request.on("end", () => {
+      if (request.url === "/compare") held.push(response);
+      else response.end("{}");
+    });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -167,16 +174,13 @@ test("running comparisons are capped and free their slot", TEST_OPTIONS, async (
   const webUrl = await startWeb(t, `http://127.0.0.1:${server.address().port}`, {});
 
   function compare(visitor, { stream = false, signal } = {}) {
-    const body = new FormData();
-    body.append("reference", new Blob(["a"], { type: "image/png" }), "a.png");
-    body.append("test", new Blob(["b"], { type: "image/png" }), "b.png");
     return fetch(`${webUrl}/api/compare`, {
       method: "POST",
       headers: {
         "X-Real-IP": visitor,
         ...(stream && { Accept: "application/x-ndjson" }),
       },
-      body,
+      body: imagePair(),
       signal,
     });
   }
@@ -225,6 +229,64 @@ test("running comparisons are capped and free their slot", TEST_OPTIONS, async (
   await untilHeld(12);
   for (const response of held.slice(9)) response.end("{}");
   for (const response of await Promise.all(again)) assert.equal(response.status, 200);
+});
+
+test("a comparison is sent once when the worker drops it", TEST_OPTIONS, async (t) => {
+  let sent = 0;
+  const server = createServer((request, response) => {
+    if (request.url !== "/compare") return response.end("{}");
+    sent += 1;
+    request.resume();
+    request.on("end", () => request.socket.destroy());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const webUrl = await startWeb(t, `http://127.0.0.1:${server.address().port}`, {});
+  const response = await fetch(`${webUrl}/api/compare`, {
+    method: "POST",
+    body: imagePair(),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  assert.equal(response.status, 502);
+  assert.equal(sent, 1);
+});
+
+test("a comparison waits for a sleeping worker to boot", TEST_OPTIONS, async (t) => {
+  const sleeping = createServer();
+  sleeping.listen(0, "127.0.0.1");
+  await once(sleeping, "listening");
+  const { port } = sleeping.address();
+  sleeping.close();
+  await once(sleeping, "close");
+
+  let sent = 0;
+  // Drops its first connections, then answers.
+  let drops = 2;
+  const server = createServer((request, response) => {
+    if (drops > 0) {
+      drops -= 1;
+      return request.socket.destroy();
+    }
+    if (request.url === "/compare") sent += 1;
+    request.resume();
+    request.on("end", () => response.end(JSON.stringify({ jod: 10 })));
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const webUrl = await startWeb(t, `http://127.0.0.1:${port}`, {});
+  const pending = fetch(`${webUrl}/api/compare`, { method: "POST", body: imagePair() });
+  await new Promise((r) => setTimeout(r, 1_500));
+  server.listen(port, "127.0.0.1");
+
+  assert.deepEqual(await (await pending).json(), { jod: 10 });
+  assert.equal(sent, 1);
 });
 
 test("local mode has no hourly limit", TEST_OPTIONS, async (t) => {
