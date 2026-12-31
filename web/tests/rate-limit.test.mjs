@@ -178,6 +178,113 @@ test("Cloud Run still limits when the visitor address is missing", TEST_OPTIONS,
   );
 });
 
+test("an oversized upload is refused before it is all read", TEST_OPTIONS, async (t) => {
+  const worker = await startWorker(t);
+  const webUrl = await startWeb(t, worker.url, {});
+  const megabyte = new Uint8Array(1024 * 1024);
+  let sent = 0;
+  // A stream has no Content-Length, so the server has to count.
+  const body = new ReadableStream({
+    pull(controller) {
+      if (sent === 0) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            '--b\r\nContent-Disposition: form-data; name="reference"; filename="a.png"\r\n\r\n',
+          ),
+        );
+      }
+      sent += 1;
+      if (sent > 60) controller.close();
+      else controller.enqueue(megabyte);
+    },
+  });
+  const response = await fetch(`${webUrl}/api/compare`, {
+    method: "POST",
+    headers: { "Content-Type": "multipart/form-data; boundary=b" },
+    body,
+    duplex: "half",
+  });
+
+  assert.equal(response.status, 413);
+  assert.equal(worker.comparisons, 0);
+});
+
+test("running comparisons are capped and free their slot", TEST_OPTIONS, async (t) => {
+  // Holds every comparison open until the test lets it finish.
+  const held = [];
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => held.push(response));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const webUrl = await startWeb(t, `http://127.0.0.1:${server.address().port}`, {});
+
+  function compare(visitor, { stream = false, signal } = {}) {
+    const body = new FormData();
+    body.append("reference", new Blob(["a"], { type: "image/png" }), "a.png");
+    body.append("test", new Blob(["b"], { type: "image/png" }), "b.png");
+    return fetch(`${webUrl}/api/compare`, {
+      method: "POST",
+      headers: {
+        "X-Real-IP": visitor,
+        ...(stream && { Accept: "application/x-ndjson" }),
+      },
+      body,
+      signal,
+    });
+  }
+  async function untilHeld(count) {
+    while (held.length < count) await new Promise((r) => setTimeout(r, 20));
+  }
+  async function untilAccepted(visitor, count) {
+    for (;;) {
+      const attempt = compare(visitor);
+      const refused = await Promise.race([
+        attempt.then((r) => r.status === 429),
+        untilHeld(count).then(() => false),
+      ]);
+      if (!refused) return attempt;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  const abort = new AbortController();
+  const plain = compare(VISITOR_A);
+  const streamed = await compare(VISITOR_A, { stream: true });
+  const canceled = await compare(VISITOR_A, { stream: true, signal: abort.signal });
+  await untilHeld(3);
+  assert.equal((await compare(VISITOR_A)).status, 429, "fourth for one visitor");
+
+  const others = Array.from({ length: 5 }, (_, n) => compare(`198.51.100.${n}`));
+  await untilHeld(8);
+  assert.equal((await compare(VISITOR_B)).status, 429, "ninth for the site");
+
+  abort.abort();
+  await canceled.text().catch(() => {});
+  const afterCancel = untilAccepted(VISITOR_B, 9);
+  await untilHeld(9);
+
+  for (const response of held) {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ jod: 10 }));
+  }
+  assert.equal((await plain).status, 200);
+  assert.match(await streamed.text(), /"type":"result"/);
+  for (const response of await Promise.all(others)) assert.equal(response.status, 200);
+  await afterCancel;
+
+  // All eight slots are free again, including the streamed ones.
+  const again = [1, 2, 3].map(() => compare(VISITOR_A));
+  await untilHeld(12);
+  for (const response of held.slice(9)) response.end("{}");
+  for (const response of await Promise.all(again)) assert.equal(response.status, 200);
+});
+
 test("local mode has no hourly limit", TEST_OPTIONS, async (t) => {
   const app = await startApp(t);
 

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { BUILD_HEADER, BUILD_ID } from "@/lib/build";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
-import { takeComparison } from "@/lib/rateLimit";
+import { reserveSlot, takeComparison } from "@/lib/rateLimit";
 import type { CompareStreamEvent } from "@/lib/types";
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+// Two images plus the form's own text.
+const MAX_BODY_BYTES = 2 * MAX_UPLOAD_BYTES + 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -77,6 +79,38 @@ async function fetchWhenAwake(
   }
 }
 
+class BodyTooLargeError extends Error {}
+
+/** Parses the form, giving up as soon as the body passes the limit. */
+async function readForm(request: Request): Promise<FormData> {
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
+    throw new BodyTooLargeError();
+  }
+  // Content-Length can be missing, so count what arrives too.
+  let received = 0;
+  let tooLarge = false;
+  const counted = request.body?.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        if (received > MAX_BODY_BYTES) {
+          tooLarge = true;
+          controller.error(new BodyTooLargeError());
+        } else {
+          controller.enqueue(chunk);
+        }
+      },
+    }),
+  );
+  try {
+    return await new Response(counted, {
+      headers: { "Content-Type": request.headers.get("content-type") ?? "" },
+    }).formData();
+  } catch (err) {
+    throw tooLarge ? new BodyTooLargeError() : err;
+  }
+}
+
 function validateFile(entry: FormDataEntryValue | null, label: string): File {
   if (!(entry instanceof File) || entry.size === 0) {
     throw new Error(`${label} image is required.`);
@@ -108,6 +142,33 @@ export async function POST(request: Request) {
   const visitorIp = process.env.K_SERVICE
     ? request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown"
     : request.headers.get("x-real-ip");
+
+  const release = visitorIp ? reserveSlot(visitorIp) : () => {};
+  if (!release) {
+    return NextResponse.json(
+      { error: "Too many comparisons are running. Try again in a minute." },
+      { status: 429, headers: { "Retry-After": "60" } },
+    );
+  }
+
+  // A streamed response outlives this function and releases the slot when it ends.
+  let streaming = false;
+  try {
+    return await compare(request, visitorIp, wantsStream, () => {
+      streaming = true;
+      return release;
+    });
+  } finally {
+    if (!streaming) release();
+  }
+}
+
+async function compare(
+  request: Request,
+  visitorIp: string | null,
+  wantsStream: boolean,
+  holdSlot: () => () => void,
+): Promise<Response> {
   const rejection = visitorIp ? takeComparison(visitorIp) : null;
   if (rejection) {
     return NextResponse.json(
@@ -121,8 +182,14 @@ export async function POST(request: Request) {
 
   let incoming: FormData;
   try {
-    incoming = await request.formData();
-  } catch {
+    incoming = await readForm(request);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      return NextResponse.json(
+        { error: "Each image must be 20 MB or smaller." },
+        { status: 413 },
+      );
+    }
     return NextResponse.json(
       { error: "Request must be multipart/form-data." },
       { status: 400 },
@@ -209,6 +276,7 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
+  const releaseSlot = holdSlot();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let lastStage: "waking" | "scoring" | null = null;
@@ -230,42 +298,42 @@ export async function POST(request: Request) {
 
       emitStage("scoring");
 
-      let workerResponse: Response;
       try {
-        workerResponse = await fetchWhenAwake(
-          `${workerUrl}/compare`,
-          buildWorkerInit,
-          request.signal,
-          emitStage,
-        );
-      } catch (err) {
-        if (!request.signal.aborted) {
-          console.error(`Worker unreachable at ${workerUrl}`, err);
-          emit({
-            type: "error",
-            error: "Comparison service unavailable. Try again in a minute.",
-            status: 502,
-          });
+        let workerResponse: Response;
+        try {
+          workerResponse = await fetchWhenAwake(
+            `${workerUrl}/compare`,
+            buildWorkerInit,
+            request.signal,
+            emitStage,
+          );
+        } catch (err) {
+          if (!request.signal.aborted) {
+            console.error(`Worker unreachable at ${workerUrl}`, err);
+            emit({
+              type: "error",
+              error: "Comparison service unavailable. Try again in a minute.",
+              status: 502,
+            });
+          }
+          return;
         }
+
+        const payload = await workerResponse.json().catch(() => null);
+        if (!workerResponse.ok) {
+          const detail =
+            (payload && typeof payload.detail === "string" && payload.detail) ||
+            `Worker returned HTTP ${workerResponse.status}.`;
+          emit({ type: "error", error: detail, status: workerResponse.status });
+        } else {
+          emit({ type: "result", data: payload });
+        }
+      } finally {
+        releaseSlot();
         try {
           controller.close();
         } catch {}
-        return;
       }
-
-      const payload = await workerResponse.json().catch(() => null);
-      if (!workerResponse.ok) {
-        const detail =
-          (payload && typeof payload.detail === "string" && payload.detail) ||
-          `Worker returned HTTP ${workerResponse.status}.`;
-        emit({ type: "error", error: detail, status: workerResponse.status });
-      } else {
-        emit({ type: "result", data: payload });
-      }
-
-      try {
-        controller.close();
-      } catch {}
     },
   });
 
