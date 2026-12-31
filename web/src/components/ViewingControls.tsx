@@ -55,29 +55,11 @@ export function ViewingControls({
         />
       </div>
 
-      <div className="flex items-start gap-2">
-        <IntervalSlider
-          id="viewing-distance"
-          label="Viewing distance"
-          value={index}
-          min={0}
-          max={stops.length - 1}
-          step={1}
-          labeledValues={stops
-            .map((_, i) => i)
-            .filter((i) => i % 2 === defaultIndex % 2)}
-          formatValue={(i) => (isHeadset ? "Fixed" : `${formatMeters(stops[i])} m`)}
-          formatTick={(i) => (isHeadset ? "" : formatMeters(stops[i]))}
-          onChange={(i) =>
-            onChange({
-              ...setup,
-              distanceM: i === defaultIndex ? null : stops[i],
-            })
-          }
-          disabled={disabled || isHeadset}
-          className="flex-1 min-w-0"
-        />
-        <span className="h-5 flex items-center">
+      <IntervalSlider
+        inline
+        id="viewing-distance"
+        label="Viewing distance"
+        info={
           <InfoTip label="About viewing distance">
             <p>
               How far the eyes are from the screen. Fine flaws blend together
@@ -85,8 +67,25 @@ export function ViewingControls({
             </p>
             <p>A headset&apos;s distance is fixed by its lenses.</p>
           </InfoTip>
-        </span>
-      </div>
+        }
+        value={index}
+        min={0}
+        max={stops.length - 1}
+        step={1}
+        labeledValues={stops
+          .map((_, i) => i)
+          .filter((i) => i % 2 === defaultIndex % 2)}
+        formatValue={(i) => (isHeadset ? "Fixed" : `${formatMeters(stops[i])} m`)}
+        formatTick={(i) => (isHeadset ? "" : formatMeters(stops[i]))}
+        onChange={(i) =>
+          onChange({
+            ...setup,
+            distanceM: i === defaultIndex ? null : stops[i],
+          })
+        }
+        disabled={disabled || isHeadset}
+        className="w-full"
+      />
     </>
   );
 }

@@ -635,9 +635,9 @@ export function CompareWorkbench() {
                 disabled={isRunning}
               />
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs text-zinc-400">Heatmap</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs text-zinc-400">
+                  Heatmap
                   <InfoTip label="About heatmap modes">
                     <p>
                       <strong className="font-medium text-zinc-100">
@@ -656,12 +656,14 @@ export function CompareWorkbench() {
                     </p>
                     <HeatmapScale mode="supra-threshold" />
                   </InfoTip>
-                </div>
+                </span>
                 <SegmentedControl
                   label="Heatmap mode"
                   options={HEATMAP_OPTIONS}
                   value={heatmapMode}
                   onChange={setHeatmapMode}
+                  className="inline-flex bg-zinc-900"
+                  optionClassName="px-2 py-1"
                 />
               </div>
             </div>
