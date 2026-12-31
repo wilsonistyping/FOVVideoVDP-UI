@@ -7,17 +7,20 @@ import io
 import math
 import time
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Literal
 
 import numpy as np
-import pyfvvdp
 import torch
 from PIL import Image, ImageOps
 
-HeatmapMode = Literal["threshold", "supra-threshold"]
+from metric import Setup, score_pair
 
 MAX_IMAGE_SIDE = 4096
+MIN_DISTANCE_M = 0.1
+MAX_DISTANCE_M = 10.0
+# Map pixels are stored as round(255 * (value / peak) ** MAP_EXPONENT), which keeps
+# fine steps where differences are faint.
+MAP_EXPONENT = 0.35
 # Standard normal quantile Phi^-1(0.75) used by the Thurstonian JOD scale
 # so that a 1.0 JOD difference corresponds to 75% pairwise preference.
 _JOD_Z_75 = 0.6744897501960817
@@ -43,7 +46,7 @@ DISPLAY_PRESETS: tuple[DisplayPreset, ...] = (
     DisplayPreset("htc_vive_pro", "HTC Vive Pro", "VR", "Wide-FOV HMD"),
 )
 
-VALID_DISPLAY_IDS = {preset.id for preset in DISPLAY_PRESETS}
+DISPLAY_CATEGORIES = {preset.id: preset.category for preset in DISPLAY_PRESETS}
 
 
 def active_device() -> str:
@@ -56,16 +59,6 @@ def jod_to_preference_pct(jod: float) -> float:
     z = _JOD_Z_75 * jod_drop
     prob = 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
     return round(prob * 100.0, 1)
-
-
-@lru_cache(maxsize=12)
-def _get_metric(display_name: str, heatmap: HeatmapMode, device_name: str) -> pyfvvdp.fvvdp:
-    return pyfvvdp.fvvdp(
-        display_name=display_name,
-        heatmap=heatmap,
-        quiet=True,
-        device=torch.device(device_name),
-    )
 
 
 def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
@@ -84,28 +77,36 @@ def _decode_rgb_image(raw_bytes: bytes, label: str) -> np.ndarray:
         raise ValueError(f"Could not decode {label} image: {exc}") from exc
 
 
-def _heatmap_tensor_to_data_url(heatmap_tensor: torch.Tensor) -> str:
-    # pyfvvdp returns BCFHW float tensor in [0, 1] for threshold / supra-threshold modes
-    arr = heatmap_tensor[0, :, 0, :, :].detach().float().cpu().numpy()
-    arr = np.transpose(arr, (1, 2, 0))
-    rgb = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
-
+def _encode_map(jod_map: np.ndarray) -> dict:
+    peak = max(float(jod_map.max()), 1e-6)
+    pixels = np.round(255.0 * (jod_map / peak) ** MAP_EXPONENT).astype(np.uint8)
     buf = io.BytesIO()
-    Image.fromarray(rgb, mode="RGB").save(buf, format="PNG")
+    Image.fromarray(pixels).save(buf, format="PNG")
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    return f"data:image/png;base64,{b64}"
+    return {
+        "dataUrl": f"data:image/png;base64,{b64}",
+        "width": pixels.shape[1],
+        "height": pixels.shape[0],
+        "peak": peak,
+        "exponent": MAP_EXPONENT,
+    }
 
 
-def compare_images(
-    reference_bytes: bytes,
-    test_bytes: bytes,
-    display_name: str = "standard_4k",
-    heatmap: HeatmapMode = "threshold",
-) -> dict:
-    if display_name not in VALID_DISPLAY_IDS:
-        raise ValueError(f"Unsupported display preset '{display_name}'.")
-    if heatmap not in ("threshold", "supra-threshold"):
-        raise ValueError(f"Unsupported heatmap mode '{heatmap}'.")
+def _check_setup(setup: Setup) -> None:
+    if setup.display_name not in DISPLAY_CATEGORIES:
+        raise ValueError(f"Unsupported display preset '{setup.display_name}'.")
+    if setup.distance_m is None:
+        return
+    if DISPLAY_CATEGORIES[setup.display_name] == "VR":
+        raise ValueError("Viewing distance can't be changed on a headset.")
+    if not MIN_DISTANCE_M <= setup.distance_m <= MAX_DISTANCE_M:
+        raise ValueError(
+            f"Viewing distance must be {MIN_DISTANCE_M:g} to {MAX_DISTANCE_M:g} m."
+        )
+
+
+def compare_images(reference_bytes: bytes, test_bytes: bytes, setup: Setup) -> dict:
+    _check_setup(setup)
 
     ref_rgb = _decode_rgb_image(reference_bytes, "Reference")
     test_rgb = _decode_rgb_image(test_bytes, "Test")
@@ -120,13 +121,9 @@ def compare_images(
     device_name = active_device()
     started = time.perf_counter()
 
-    metric = _get_metric(display_name, heatmap, device_name)
-    with torch.no_grad():
-        q_jod, stats = metric.predict(test_rgb, ref_rgb, dim_order="HWC")
-
+    jod, jod_map = score_pair(test_rgb, ref_rgb, setup, device_name)
     elapsed_ms = round((time.perf_counter() - started) * 1000)
-    jod_value = round(float(q_jod), 3)
-    heatmap_data_url = _heatmap_tensor_to_data_url(stats["heatmap"])
+    jod_value = round(jod, 3)
 
     height, width = ref_rgb.shape[:2]
     return {
@@ -135,9 +132,7 @@ def compare_images(
         "refPreferencePct": jod_to_preference_pct(jod_value),
         "width": width,
         "height": height,
-        "displayName": display_name,
-        "heatmapMode": heatmap,
-        "heatmapDataUrl": heatmap_data_url,
+        "map": _encode_map(jod_map),
         "device": device_name,
         "elapsedMs": elapsed_ms,
     }

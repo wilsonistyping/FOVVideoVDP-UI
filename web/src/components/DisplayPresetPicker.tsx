@@ -9,8 +9,8 @@ import {
   Smartphone,
 } from "lucide-react";
 import { InfoTip } from "./InfoTip";
-import { DISPLAY_PRESETS } from "@/lib/presets";
-import type { DisplayCategory, DisplayPreset } from "@/lib/types";
+import { DISPLAY_PRESETS, findPreset } from "@/lib/presets";
+import type { DisplayCategory } from "@/lib/types";
 
 interface DisplayPresetPickerProps {
   value: string;
@@ -34,8 +34,7 @@ export function DisplayPresetPicker({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const selected: DisplayPreset =
-    DISPLAY_PRESETS.find((d) => d.id === value) ?? DISPLAY_PRESETS[0];
+  const selected = findPreset(value);
 
   useEffect(() => {
     if (!open) return;

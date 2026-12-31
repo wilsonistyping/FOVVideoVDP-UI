@@ -14,6 +14,8 @@ import { HeatmapScale } from "./HeatmapScale";
 import { InfoTip } from "./InfoTip";
 import { JodReadout } from "./JodReadout";
 import { MediaDropzone } from "./MediaDropzone";
+import { SegmentedControl } from "./SegmentedControl";
+import { ViewingControls } from "./ViewingControls";
 import {
   checkWebpEncodingSupport,
   DEFAULT_DEGRADATION,
@@ -27,9 +29,24 @@ import type {
   CompareStreamEvent,
   HeatmapMode,
   MediaAsset,
+  ViewingSetup,
 } from "@/lib/types";
 
 type TestSourceMode = "degrade" | "upload";
+
+const HEATMAP_OPTIONS = [
+  { id: "threshold", label: "Threshold" },
+  { id: "supra-threshold", label: "Supra-threshold" },
+] as const;
+
+/** Scores for the current image pair, by setup, so going back costs no run. */
+type Results = ReadonlyMap<string, CompareResult>;
+const NO_RESULTS: Results = new Map();
+const MAX_RESULTS = 12;
+
+function setupKey({ displayName, distanceM, fitScreen }: ViewingSetup) {
+  return `${displayName}|${distanceM ?? ""}|${fitScreen}`;
+}
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -81,10 +98,15 @@ export function CompareWorkbench() {
   const [supportsWebp, setSupportsWebp] = useState(true);
   const [isGeneratingTest, setIsGeneratingTest] = useState(false);
   const [testDragging, setTestDragging] = useState(false);
-  const [displayName, setDisplayName] = useState("standard_4k");
+  const [setup, setSetup] = useState<ViewingSetup>({
+    displayName: "standard_4k",
+    distanceM: null,
+    fitScreen: false,
+  });
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("threshold");
   const [viewMode, setViewMode] = useState<ViewMode>("wipe");
-  const [result, setResult] = useState<CompareResult | null>(null);
+  const [results, setResults] = useState<Results>(NO_RESULTS);
+  const result = results.get(setupKey(setup)) ?? null;
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [compareStage, setCompareStage] = useState<CompareStage | null>(null);
@@ -176,7 +198,7 @@ export function CompareWorkbench() {
           objectUrlsRef.current.add(asset.objectUrl);
           return asset;
         });
-        setResult(null);
+        setResults(NO_RESULTS);
         setError(null);
       } catch (err) {
         if (!cancelled && jobId === degradeJobRef.current) {
@@ -221,7 +243,7 @@ export function CompareWorkbench() {
       objectUrlsRef.current.add(next.objectUrl);
     }
     setter(next);
-    setResult(null);
+    setResults(NO_RESULTS);
     setError(null);
   }
 
@@ -267,7 +289,7 @@ export function CompareWorkbench() {
     setTestSource("upload");
     setReference(prevTest);
     setTest(prevRef);
-    setResult(null);
+    setResults(NO_RESULTS);
     setError(null);
   }
 
@@ -297,11 +319,26 @@ export function CompareWorkbench() {
       : null;
 
   const canCompare = Boolean(
-    reference && test && !dimensionMismatch && !isRunning && !isGeneratingTest,
+    reference &&
+      test &&
+      !dimensionMismatch &&
+      !isRunning &&
+      !isGeneratingTest &&
+      !result,
   );
 
   function handleCancelCompare() {
     compareAbortRef.current?.abort();
+  }
+
+  function storeResult(next: CompareResult) {
+    setResults((prev) => {
+      const entries = [...prev].filter(([key]) => key !== setupKey(setup));
+      return new Map([
+        ...entries.slice(1 - MAX_RESULTS),
+        [setupKey(setup), next],
+      ]);
+    });
   }
 
   async function handleCompare() {
@@ -319,8 +356,11 @@ export function CompareWorkbench() {
       const formData = new FormData();
       formData.append("reference", reference.file);
       formData.append("test", test.file);
-      formData.append("display_name", displayName);
-      formData.append("heatmap", heatmapMode);
+      formData.append("display_name", setup.displayName);
+      if (setup.distanceM) {
+        formData.append("distance_m", String(setup.distanceM));
+      }
+      formData.append("fit_screen", String(setup.fitScreen));
 
       const response = await fetch("/api/compare", {
         method: "POST",
@@ -338,7 +378,7 @@ export function CompareWorkbench() {
               `Comparison failed (HTTP ${response.status}).`,
           );
         }
-        setResult(payload as CompareResult);
+        storeResult(payload as CompareResult);
         return;
       }
 
@@ -388,7 +428,7 @@ export function CompareWorkbench() {
         throw new Error("Comparison ended before returning a result.");
       }
 
-      setResult(completed);
+      storeResult(completed);
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -541,11 +581,15 @@ export function CompareWorkbench() {
 
             <div className="border-t border-zinc-800/80 pt-2.5 flex flex-col gap-2.5">
               <DisplayPresetPicker
-                value={displayName}
-                onChange={(id) => {
-                  setDisplayName(id);
-                  setResult(null);
-                }}
+                value={setup.displayName}
+                onChange={(id) =>
+                  setSetup({ ...setup, displayName: id, distanceM: null })
+                }
+                disabled={isRunning}
+              />
+              <ViewingControls
+                setup={setup}
+                onChange={setSetup}
                 disabled={isRunning}
               />
 
@@ -557,54 +601,26 @@ export function CompareWorkbench() {
                       <strong className="font-medium text-zinc-100">
                         Threshold
                       </strong>{" "}
-                      shows the chance, 0% to 100%, that a viewer notices a
-                      difference at each spot. Best for subtle flaws.
+                      uses five colors, so small steps up from invisible stand
+                      out. Best for subtle flaws.
                     </p>
                     <HeatmapScale mode="threshold" />
                     <p>
                       <strong className="font-medium text-zinc-100">
                         Supra-threshold
                       </strong>{" "}
-                      shows how strong the difference is. Best when Threshold is
-                      red almost everywhere.
+                      runs from cyan through white to yellow. Best when
+                      Threshold is red almost everywhere.
                     </p>
                     <HeatmapScale mode="supra-threshold" />
                   </InfoTip>
                 </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Heatmap mode"
-                  className="grid grid-cols-2 p-0.5 rounded-md bg-zinc-900 border border-zinc-800"
-                >
-                  {(
-                    [
-                      { id: "threshold", label: "Threshold" },
-                      { id: "supra-threshold", label: "Supra-threshold" },
-                    ] as const
-                  ).map((option) => {
-                    const active = heatmapMode === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        disabled={isRunning}
-                        onClick={() => {
-                          setHeatmapMode(option.id);
-                          setResult(null);
-                        }}
-                        className={`py-1.5 text-xs rounded-[4px] transition-colors ${
-                          active
-                            ? "bg-zinc-800 text-zinc-100 font-medium"
-                            : "text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl
+                  label="Heatmap mode"
+                  options={HEATMAP_OPTIONS}
+                  value={heatmapMode}
+                  onChange={setHeatmapMode}
+                />
               </div>
             </div>
 

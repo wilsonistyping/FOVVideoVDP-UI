@@ -129,17 +129,15 @@ export async function POST(request: Request) {
   }
 
   const displayName = String(incoming.get("display_name") ?? "standard_4k");
-  const heatmap = String(incoming.get("heatmap") ?? "threshold");
+  // The worker checks these and explains any value it refuses.
+  const viewing = ["distance_m", "fit_screen"].flatMap((name) => {
+    const value = incoming.get(name);
+    return typeof value === "string" ? [[name, value] as const] : [];
+  });
 
   if (!VALID_DISPLAY_IDS.has(displayName)) {
     return NextResponse.json(
       { error: `Unsupported display preset '${displayName}'.` },
-      { status: 400 },
-    );
-  }
-  if (heatmap !== "threshold" && heatmap !== "supra-threshold") {
-    return NextResponse.json(
-      { error: `Unsupported heatmap mode '${heatmap}'.` },
       { status: 400 },
     );
   }
@@ -158,7 +156,7 @@ export async function POST(request: Request) {
     outbound.append("reference", reference, reference.name);
     outbound.append("test", test, test.name);
     outbound.append("display_name", displayName);
-    outbound.append("heatmap", heatmap);
+    for (const [name, value] of viewing) outbound.append(name, value);
     return {
       method: "POST",
       body: outbound,

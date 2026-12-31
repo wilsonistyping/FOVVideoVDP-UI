@@ -8,7 +8,7 @@ WORKDIR /app
 COPY pyproject.toml .
 RUN uv pip install --system --no-cache --torch-backend=cpu -r pyproject.toml
 
-COPY app.py engine.py ./
+COPY app.py engine.py metric.py ./
 
 # Reuse freed tensor memory and back it with huge pages. By default glibc returns
 # large buffers to the OS on every op, and page faults dominate scoring on Railway.
