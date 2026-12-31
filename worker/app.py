@@ -1,7 +1,6 @@
 """FastAPI HTTP server for FOVVideoVDP image comparison.
 
-Runs locally with `uvicorn app:app --reload --port 8000` and is also mounted
-directly inside Modal (`modal_app.py`) for serverless GPU execution.
+Runs locally with `uvicorn app:app --reload --port 8000`.
 """
 
 from __future__ import annotations

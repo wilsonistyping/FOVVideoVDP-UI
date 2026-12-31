@@ -12,6 +12,3 @@ dependencies = [
     "pyfvvdp>=1.2.0",
     "matplotlib>=3.9.0",
 ]
-
-[project.optional-dependencies]
-modal = ["modal>=0.73.0"]
