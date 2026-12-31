@@ -1,4 +1,4 @@
-"""Core FovVideoVDP comparison engine shared by local FastAPI and Modal GPU."""
+"""Core FovVideoVDP comparison engine."""
 
 from __future__ import annotations
 
