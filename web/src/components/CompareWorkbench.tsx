@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -183,6 +183,12 @@ export function CompareWorkbench() {
     };
   }, []);
 
+  /** Call when either image changes. A run still going would score the old pair. */
+  const clearResults = useCallback(() => {
+    compareAbortRef.current?.abort();
+    setResults(NO_RESULTS);
+  }, []);
+
   useEffect(() => {
     if (testSource !== "degrade" || !reference || degradedIsCurrent) return;
 
@@ -225,7 +231,7 @@ export function CompareWorkbench() {
             madeFrom: { referenceUrl: reference.objectUrl, degradation },
           };
         });
-        setResults(NO_RESULTS);
+        clearResults();
         setError(null);
       } catch (err) {
         if (!cancelled && jobId === degradeJobRef.current) {
@@ -247,7 +253,7 @@ export function CompareWorkbench() {
       window.clearTimeout(timer);
       setIsGeneratingTest(false);
     };
-  }, [testSource, reference, degradation, degradedIsCurrent]);
+  }, [testSource, reference, degradation, degradedIsCurrent, clearResults]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -271,7 +277,7 @@ export function CompareWorkbench() {
       objectUrlsRef.current.add(next.objectUrl);
     }
     setter(next);
-    setResults(NO_RESULTS);
+    clearResults();
     setError(null);
   }
 
@@ -322,7 +328,7 @@ export function CompareWorkbench() {
     );
     setReference(prevTest);
     setTest(prevRef);
-    setResults(NO_RESULTS);
+    clearResults();
     setError(null);
   }
 
