@@ -14,12 +14,22 @@ const TONE_CLASSES: Record<JodTone, string> = {
   severe: "text-red-300",
 };
 
-const JOD_LANDMARKS = [
-  { jod: 10, pct: 50 },
-  { jod: 9, pct: 75 },
-  { jod: 8, pct: 91 },
-  { jod: 7, pct: 98 },
-];
+const JOD_LANDMARKS = ["10", "9", "8", "7", "6"];
+
+/** The landmark scores with the current one slotted in, highest first. */
+function preferenceRows(jod: number | null) {
+  const current = jod === null ? null : String(Number(jod.toFixed(2)));
+  const scores = new Set(
+    current === null ? JOD_LANDMARKS : [...JOD_LANDMARKS, current],
+  );
+  return [...scores]
+    .sort((a, b) => Number(b) - Number(a))
+    .map((score) => ({
+      score,
+      pct: referencePreferencePct(Number(score)),
+      isCurrent: score === current,
+    }));
+}
 
 /**
  * Always rendered, with an empty scale before the first comparison, so the
@@ -64,10 +74,16 @@ export function JodReadout({ jod }: { jod: number | null }) {
                   </tr>
                 </thead>
                 <tbody className="text-zinc-200">
-                  {JOD_LANDMARKS.map((row) => (
-                    <tr key={row.jod}>
-                      <td>{row.jod}</td>
-                      <td className="text-right">{row.pct}%</td>
+                  {preferenceRows(jod).map((row) => (
+                    <tr
+                      key={row.score}
+                      aria-current={row.isCurrent || undefined}
+                      className={
+                        row.isCurrent ? "font-medium text-amber-300" : ""
+                      }
+                    >
+                      <td>{row.score}</td>
+                      <td className="text-right">{row.pct.toFixed(1)}%</td>
                     </tr>
                   ))}
                 </tbody>
