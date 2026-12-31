@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BUILD_HEADER, BUILD_ID } from "@/lib/build";
 import { VALID_DISPLAY_IDS } from "@/lib/presets";
 import { takeComparison } from "@/lib/rateLimit";
 import type { CompareStreamEvent } from "@/lib/types";
@@ -90,6 +91,18 @@ function validateFile(entry: FormDataEntryValue | null, label: string): File {
 }
 
 export async function POST(request: Request) {
+  const wantsStream =
+    request.headers.get("accept")?.includes("application/x-ndjson") ?? false;
+
+  // Only the page asks for a stream. A tab left open across a deploy can't read the
+  // new response, so refuse before it spends a run and shows wrong numbers.
+  if (wantsStream && (request.headers.get(BUILD_HEADER) ?? "") !== BUILD_ID) {
+    return NextResponse.json(
+      { error: "The app was updated. Reload the page to compare." },
+      { status: 409 },
+    );
+  }
+
   // The Cloud Run path assumes the edge puts the visitor last. An extra
   // proxy can change that position. Railway supplies X-Real-IP instead.
   const visitorIp = process.env.K_SERVICE
@@ -164,9 +177,6 @@ export async function POST(request: Request) {
       cache: "no-store",
     };
   }
-
-  const wantsStream =
-    request.headers.get("accept")?.includes("application/x-ndjson") ?? false;
 
   if (!wantsStream) {
     let workerResponse: Response;
