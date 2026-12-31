@@ -51,7 +51,7 @@ Railway uses `X-Real-IP`. Before deploying on Cloud Run, verify that the last `X
 
 Run `python scripts/check_metric.py` in `worker/` to compare the worker's scoring with `pyfvvdp`'s own.
 
-Run `npm run build && npm test` in `web/` to check the limits against a local worker stub, and `uv run python -m unittest discover tests` in `worker/` to check image decoding.
+Run `npm run build && npm test` in `web/` to check the limits and dropped scores against a local worker stub (the score check needs Chrome or Edge), and `uv run python -m unittest discover tests` in `worker/` to check image decoding.
 
 ## Sample images
 
